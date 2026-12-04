@@ -46,12 +46,18 @@ def make_handler(service, store, settings):
             elif path == "/api/health":
                 self._json({"ok": True})
             elif path == "/api/stock":
-                view = build_view(store.get_products(), settings.subtract_reserved)
+                stored = store.get_products()
+                view = build_view(
+                    stored,
+                    settings.subtract_reserved,
+                    exclude_skus=settings.exclude_skus,
+                    hide_out_of_stock=settings.hide_out_of_stock,
+                )
                 status = service.status()
                 self._json(
                     {
                         "updated_at": status["last_stock_sync"],
-                        "totals": totals(view),
+                        "totals": totals(view, hidden=len(stored) - len(view)),
                         "products": view,
                         "status": status,
                     }

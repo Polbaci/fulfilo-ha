@@ -1,8 +1,8 @@
 name: Fulfilo Stock
-version: "0.1.0"
+version: "0.2.0"
 slug: fulfilo_stock
 description: Arata stocul din Fulfilo in Home Assistant (refresh la comanda noua, altfel zilnic)
-url: https://github.com/CHANGE_ME/fulfilo-ha
+url: https://github.com/Polbaci/fulfilo-ha
 arch:
   - aarch64
   - amd64
@@ -19,6 +19,8 @@ options:
   order_poll_seconds: 120
   full_refresh_hours: 24
   subtract_reserved: true
+  exclude_skus: []
+  hide_out_of_stock: false
   log_level: info
 schema:
   api_token: password
@@ -26,4 +28,7 @@ schema:
   order_poll_seconds: int(30,3600)
   full_refresh_hours: int(1,168)
   subtract_reserved: bool
+  exclude_skus:
+    - str
+  hide_out_of_stock: bool
   log_level: list(debug|info|warning|error)
