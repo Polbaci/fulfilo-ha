@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fulfilo Stock",
+        "description": "Adresa add-on-ului Fulfilo Stock. Hostname-ul apare in pagina Info a add-on-ului.",
+        "data": {
+          "host": "Hostname add-on",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nu pot contacta add-on-ul Fulfilo Stock. Verifica daca ruleaza si ca hostname-ul e corect."
+    },
+    "abort": {
+      "already_configured": "Acest add-on este deja configurat."
+    }
+  }
+}

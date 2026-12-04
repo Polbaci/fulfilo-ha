@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stoc Fulfilo</title>
+<style>
+  :root { --bg:#fff; --fg:#1b2430; --muted:#667085; --line:#e4e7ec; --head:#f4f6f9; --warn:#fff4e0; --bad:#fde8e8; --accent:#2457d6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16191f; --fg:#e8ebf0; --muted:#98a2b3; --line:#2b3140; --head:#1f2430; --warn:#3a2f17; --bad:#3d1d1d; --accent:#7aa2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .cards { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:8px 14px; min-width:120px; }
+  .card b { display:block; font-size:20px; }
+  .bar { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  input { padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:220px; }
+  button { padding:7px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { background:var(--head); cursor:pointer; user-select:none; position:sticky; top:0; }
+  td.n, th.n { text-align:right; }
+  tr.low td { background:var(--warn); }
+  tr.out td { background:var(--bad); }
+  .err { color:#c0362c; }
+</style>
+</head>
+<body>
+<h1>Stoc Fulfilo</h1>
+<div class="muted" id="status">Se incarca...</div>
+<div class="cards" id="cards"></div>
+<div class="bar">
+  <input id="q" type="search" placeholder="Cauta dupa SKU, nume sau cod de bare">
+  <button id="refresh">Reimprospateaza acum</button>
+</div>
+<div class="scroll">
+<table>
+  <thead><tr id="head"></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+</div>
+<script>
+const COLS = [
+  ['sku','SKU',false], ['name','Produs',false], ['available','Disponibil',true],
+  ['stock','Stoc',true], ['reserved','Rezervat',true], ['quarantine','Carantina',true],
+  ['stock_alert','Alerta',true], ['position','Pozitie',false]
+];
+const REASONS = {startup:'pornire', new_order:'comanda noua', daily:'zilnic', manual:'manual'};
+let data = null, sortKey = 'name', sortDir = 1, query = '';
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const fmt = iso => iso ? new Date(iso).toLocaleString('ro-RO') : '-';
+
+async function load() {
+  try {
+    const r = await fetch('api/stock');
+    data = await r.json();
+    render();
+  } catch (e) {
+    $('status').textContent = 'Nu pot citi datele: ' + e;
+  }
+}
+
+function render() {
+  const s = data.status, t = data.totals;
+  const st = $('status');
+  st.textContent = 'Ultima sincronizare: ' + fmt(s.last_stock_sync) +
+    (s.last_reason ? ' (' + (REASONS[s.last_reason] || s.last_reason) + ')' : '') +
+    ' · verificare comenzi: ' + fmt(s.last_order_check);
+  if (s.last_error) { const e = el('span', ' · Eroare: ' + s.last_error, 'err'); st.appendChild(e); }
+
+  const cards = $('cards'); cards.replaceChildren();
+  [['Produse', t.products], ['Total disponibil', t.total_available], ['Stoc mic', t.low_stock], ['Epuizat', t.out_of_stock]]
+    .forEach(([label, val]) => { const c = el('div', undefined, 'card'); c.append(el('b', val), el('span', label, 'muted')); cards.appendChild(c); });
+
+  const head = $('head'); head.replaceChildren();
+  COLS.forEach(([key, label, num]) => {
+    const th = el('th', label + (key === sortKey ? (sortDir > 0 ? ' ▲' : ' ▼') : ''), num ? 'n' : '');
+    th.onclick = () => { sortDir = key === sortKey ? -sortDir : 1; sortKey = key; render(); };
+    head.appendChild(th);
+  });
+
+  const q = query.toLowerCase();
+  const rows = data.products
+    .filter(p => !q || [p.sku, p.name, p.barcode].some(v => (v || '').toLowerCase().includes(q)))
+    .sort((a, b) => {
+      const x = a[sortKey], y = b[sortKey];
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''))) * sortDir;
+    });
+  const body = $('rows'); body.replaceChildren();
+  rows.forEach(p => {
+    const tr = el('tr', undefined, p.out_of_stock ? 'out' : p.low_stock ? 'low' : '');
+    COLS.forEach(([key, , num]) => tr.appendChild(el('td', p[key] ?? '', num ? 'n' : '')));
+    body.appendChild(tr);
+  });
+}
+
+$('q').oninput = e => { query = e.target.value; if (data) render(); };
+$('refresh').onclick = async () => {
+  const b = $('refresh'); b.disabled = true;
+  try { await fetch('api/refresh', {method: 'POST'}); setTimeout(load, 4000); } finally { setTimeout(() => b.disabled = false, 5000); }
+};
+load(); setInterval(load, 30000);
+</script>
+</body>
+</html>

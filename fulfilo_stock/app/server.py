@@ -1,0 +1,76 @@
+"""Server HTTP mic: interfata web (ingress) + API folosit de integrarea Home Assistant."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+from .views import build_view, totals
+
+log = logging.getLogger("server")
+_WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
+
+
+def make_handler(service, store, settings):
+    with open(os.path.join(_WEB_DIR, "index.html"), "rb") as fh:
+        index_html = fh.read()
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "FulfiloStock/0.1"
+
+        def log_message(self, fmt, *args):  # zgomot redus in jurnalul add-on-ului
+            log.debug("%s - %s", self.address_string(), fmt % args)
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200) -> None:
+            self._send(code, json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _path(self) -> str:
+            path = re.sub(r"/+", "/", urlparse(self.path).path)
+            return path.rstrip("/") or "/"
+
+        def do_GET(self):
+            path = self._path()
+            if path in ("/", "/index.html"):
+                self._send(200, index_html, "text/html; charset=utf-8")
+            elif path == "/api/health":
+                self._json({"ok": True})
+            elif path == "/api/stock":
+                view = build_view(store.get_products(), settings.subtract_reserved)
+                status = service.status()
+                self._json(
+                    {
+                        "updated_at": status["last_stock_sync"],
+                        "totals": totals(view),
+                        "products": view,
+                        "status": status,
+                    }
+                )
+            elif path == "/api/status":
+                self._json(service.status())
+            else:
+                self._json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            if self._path() == "/api/refresh":
+                self._json({"accepted": service.request_refresh()})
+            else:
+                self._json({"error": "not found"}, 404)
+
+    return Handler
+
+
+def serve(service, store, settings) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer(("0.0.0.0", settings.port), make_handler(service, store, settings))
+    log.info("Server pornit pe portul %d", settings.port)
+    return httpd

@@ -1,0 +1,31 @@
+# Vedere de dashboard (Lovelace). In HA: Dashboard -> Editeaza -> Editor brut -> lipeste sub `views:`.
+# Entitatile sunt create de integrare: sensor.fulfilo_total_available, sensor.fulfilo_low_stock_products etc.
+title: Stoc Fulfilo
+path: stoc-fulfilo
+icon: mdi:warehouse
+cards:
+  - type: entities
+    title: Sumar
+    entities:
+      - entity: sensor.fulfilo_total_available
+        name: Total disponibil
+      - entity: sensor.fulfilo_products
+        name: Produse
+      - entity: sensor.fulfilo_low_stock_products
+        name: Stoc mic
+      - entity: sensor.fulfilo_out_of_stock_products
+        name: Epuizate
+      - entity: sensor.fulfilo_last_sync
+        name: Ultima sincronizare
+      - entity: button.fulfilo_refresh_now
+        name: Reimprospateaza acum
+
+  - type: markdown
+    title: Produse
+    content: >
+      {% set items = state_attr('sensor.fulfilo_total_available', 'products') or [] %}
+      | SKU | Produs | Disponibil | Rezervat | |
+      |---|---|--:|--:|:-:|
+      {% for p in items | sort(attribute='name') -%}
+      | {{ p.sku }} | {{ p.name }} | {{ p.available }} | {{ p.reserved }} | {{ '❌' if p.out else ('⚠️' if p.low else '') }} |
+      {% endfor %}

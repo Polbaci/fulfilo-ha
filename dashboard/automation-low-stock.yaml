@@ -1,0 +1,17 @@
+# Exemplu: notificare cand apar produse cu stoc mic. Inlocuieste notify.notify cu serviciul tau.
+alias: Fulfilo - stoc mic
+description: Anunta cand numarul de produse cu stoc mic creste
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.fulfilo_low_stock_products
+    above: 0
+conditions: []
+actions:
+  - action: notify.notify
+    data:
+      title: Stoc mic in Fulfilo
+      message: >
+        {% set items = state_attr('sensor.fulfilo_low_stock_products', 'products') or [] %}
+        {% for p in items %}{{ p.name }} ({{ p.sku }}): {{ p.available }} buc
+        {% endfor %}
+mode: single

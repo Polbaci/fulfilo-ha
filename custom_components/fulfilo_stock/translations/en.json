@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fulfilo Stock",
+        "description": "Address of the Fulfilo Stock add-on. The hostname is shown on the add-on's Info page.",
+        "data": {
+          "host": "Add-on hostname",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the Fulfilo Stock add-on. Check that it is running and the hostname is correct."
+    },
+    "abort": {
+      "already_configured": "This add-on is already configured."
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "domain": "fulfilo_stock",
+  "name": "Fulfilo Stock",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/CHANGE_ME/fulfilo-ha",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/CHANGE_ME/fulfilo-ha/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
