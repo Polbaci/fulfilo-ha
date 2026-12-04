@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -13,6 +13,8 @@ class Settings:
     order_poll_seconds: int = 120
     full_refresh_hours: int = 24
     subtract_reserved: bool = True
+    exclude_skus: list[str] = field(default_factory=list)
+    hide_out_of_stock: bool = False
     log_level: str = "info"
     data_dir: str = "/data"
     port: int = 8099
@@ -31,6 +33,11 @@ def load_settings() -> Settings:
     s.order_poll_seconds = int(opts.get("order_poll_seconds", s.order_poll_seconds))
     s.full_refresh_hours = int(opts.get("full_refresh_hours", s.full_refresh_hours))
     s.subtract_reserved = bool(opts.get("subtract_reserved", s.subtract_reserved))
+    raw_skus = opts.get("exclude_skus") or []
+    if isinstance(raw_skus, str):  # tolerant: "SKU1, SKU2"
+        raw_skus = raw_skus.split(",")
+    s.exclude_skus = [str(x).strip() for x in raw_skus if str(x).strip()]
+    s.hide_out_of_stock = bool(opts.get("hide_out_of_stock", s.hide_out_of_stock))
     s.log_level = str(opts.get("log_level", s.log_level)).lower()
     s.data_dir = os.environ.get("DATA_DIR", s.data_dir)
     s.port = int(os.environ.get("PORT", s.port))

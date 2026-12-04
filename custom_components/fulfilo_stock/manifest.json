@@ -3,10 +3,10 @@
   "name": "Fulfilo Stock",
   "codeowners": [],
   "config_flow": true,
-  "documentation": "https://github.com/CHANGE_ME/fulfilo-ha",
+  "documentation": "https://github.com/Polbaci/fulfilo-ha",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/CHANGE_ME/fulfilo-ha/issues",
+  "issue_tracker": "https://github.com/Polbaci/fulfilo-ha/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

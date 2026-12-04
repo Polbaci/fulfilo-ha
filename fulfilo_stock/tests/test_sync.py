@@ -138,6 +138,60 @@ class Views(unittest.TestCase):
         raw = {p["sku"]: p for p in build_view(prods, subtract_reserved=False)}
         self.assertEqual(raw["A"]["available"], 10)
 
+    def test_exclude_skus_is_case_insensitive_and_removes_from_totals(self):
+        prods = [
+            {"sku": "PACK-BOX", "name": "Cutie", "stock": 1500, "reserved": 0, "stock_alert": 20},
+            {"sku": "A", "name": "a", "stock": 5, "reserved": 0, "stock_alert": 20},
+        ]
+        view = build_view(prods, exclude_skus=[" pack-box "])
+        self.assertEqual([p["sku"] for p in view], ["A"])
+        t = totals(view, hidden=len(prods) - len(view))
+        self.assertEqual((t["total_available"], t["hidden"], t["low_stock"]), (5, 1, 1))
+
+    def test_hide_out_of_stock(self):
+        prods = [
+            {"sku": "A", "name": "a", "stock": 0, "reserved": 0, "stock_alert": 20},
+            {"sku": "B", "name": "b", "stock": 3, "reserved": 3, "stock_alert": 20},
+            {"sku": "C", "name": "c", "stock": 2, "reserved": 0, "stock_alert": 20},
+        ]
+        self.assertEqual(len(build_view(prods)), 3)
+        shown = build_view(prods, hide_out_of_stock=True)
+        self.assertEqual([p["sku"] for p in shown], ["C"])
+        # fara scadere de rezervat, B (3 din 3) ramane vizibil
+        shown = build_view(prods, subtract_reserved=False, hide_out_of_stock=True)
+        self.assertEqual([p["sku"] for p in shown], ["B", "C"])
+
+    def test_excluded_and_hidden_combine(self):
+        prods = [
+            {"sku": "X", "name": "x", "stock": 9, "reserved": 0, "stock_alert": 0},
+            {"sku": "Y", "name": "y", "stock": 0, "reserved": 0, "stock_alert": 0},
+            {"sku": "Z", "name": "z", "stock": 4, "reserved": 0, "stock_alert": 0},
+        ]
+        view = build_view(prods, exclude_skus=["X"], hide_out_of_stock=True)
+        self.assertEqual([p["sku"] for p in view], ["Z"])
+
+
+class SettingsParsing(unittest.TestCase):
+    def test_exclude_skus_from_options_list_and_string(self):
+        import json, os, tempfile
+        from app.config import load_settings
+
+        for raw, expected in (
+            (["PACK-BOX", " CUT-CURIER-S ", ""], ["PACK-BOX", "CUT-CURIER-S"]),
+            ("A1, B2 ,", ["A1", "B2"]),
+            (None, []),
+        ):
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+                json.dump({"exclude_skus": raw, "hide_out_of_stock": True}, fh)
+            os.environ["OPTIONS_PATH"] = fh.name
+            try:
+                s = load_settings()
+            finally:
+                os.environ.pop("OPTIONS_PATH", None)
+                os.unlink(fh.name)
+            self.assertEqual(s.exclude_skus, expected)
+            self.assertTrue(s.hide_out_of_stock)
+
 
 if __name__ == "__main__":
     unittest.main()

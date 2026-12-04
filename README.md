@@ -21,7 +21,7 @@ Integrarea HA citeste de la add-on la fiecare minut (cerere locala), deci nu inc
 ## Instalare
 
 ### 1. Repo git
-Inlocuieste `CHANGE_ME` din `repository.yaml`, `fulfilo_stock/config.yaml` si `custom_components/fulfilo_stock/manifest.json` cu contul tau GitHub si urca repo-ul.
+Inlocuieste `Polbaci` din `repository.yaml`, `fulfilo_stock/config.yaml` si `custom_components/fulfilo_stock/manifest.json` cu contul tau GitHub si urca repo-ul.
 
 ### 2. Add-on
 Setari → Add-ons → Magazin add-on-uri → ⋮ → Repository-uri → adauga URL-ul repo-ului → instaleaza **Fulfilo Stock**.
@@ -36,6 +36,8 @@ Optiuni:
 | `order_poll_seconds` | 120 | Cat de des cauta comenzi noi |
 | `full_refresh_hours` | 24 | Reimprospatare fortata daca nu apar comenzi |
 | `subtract_reserved` | true | Disponibil = stoc − rezervat (vezi mai jos) |
+| `exclude_skus` | `[]` | Lista de SKU-uri ascunse complet (ex. ambalaje): nu apar in pagina web, in senzori, in totaluri sau alerte. Litere mari/mici nu conteaza |
+| `hide_out_of_stock` | false | Ascunde si produsele cu stoc disponibil 0 (atunci contorul „Epuizate" ramane 0) |
 | `log_level` | info | |
 
 ### 3. Integrare (HACS)
@@ -47,6 +49,8 @@ Lipeste `dashboard/fulfilo-stock.yaml` ca vedere noua (editor brut). Add-on-ul a
 
 ## Entitati create
 `sensor.fulfilo_total_available`, `sensor.fulfilo_products`, `sensor.fulfilo_low_stock_products`, `sensor.fulfilo_out_of_stock_products`, `sensor.fulfilo_last_sync`, `button.fulfilo_refresh_now`, plus **un senzor pentru fiecare SKU** (stare = stoc disponibil; atribute: stock, reserved, quarantine, stock_alert, barcode, position).
+
+Excluderile se aplica la afisare, nu la sincronizare: dupa ce schimbi optiunile si repornesti add-on-ul, efectul e imediat, fara sa mai ceri datele din Fulfilo. Un produs ascuns isi pierde senzorul din Home Assistant (devine „indisponibil"), iar la `hide_out_of_stock` produsul reapare cand revine in stoc.
 
 ## Endpoint-uri Fulfilo folosite
 `GET /v1/products` (stock, reserved, quarantine, stock_alert) si `GET /v1/orders` (doar detectarea comenzilor noi). Ambele sunt doar de citire.

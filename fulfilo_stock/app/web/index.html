@@ -76,7 +76,9 @@ function render() {
   if (s.last_error) { const e = el('span', ' · Eroare: ' + s.last_error, 'err'); st.appendChild(e); }
 
   const cards = $('cards'); cards.replaceChildren();
-  [['Produse', t.products], ['Total disponibil', t.total_available], ['Stoc mic', t.low_stock], ['Epuizat', t.out_of_stock]]
+  const cardData = [['Produse', t.products], ['Total disponibil', t.total_available], ['Stoc mic', t.low_stock], ['Epuizat', t.out_of_stock]];
+  if (t.hidden) cardData.push(['Ascunse (excluse)', t.hidden]);
+  cardData
     .forEach(([label, val]) => { const c = el('div', undefined, 'card'); c.append(el('b', val), el('span', label, 'muted')); cards.appendChild(c); });
 
   const head = $('head'); head.replaceChildren();
