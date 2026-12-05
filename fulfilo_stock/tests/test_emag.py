@@ -85,6 +85,37 @@ class Matching(unittest.TestCase):
         self.assertEqual(client.saved, [[{"id": 2, "stock": [{"warehouse_id": 1, "value": 0}]}]])
 
 
+class Diagnostics(unittest.TestCase):
+    def test_lists_emag_offers_that_no_fulfilo_sku_claimed(self):
+        offers = [offer(1, "A", stock=0), {"id": 2, "part_number": "COD-EMAG-X", "name": "Miere afine", "status": 1}]
+        sink, _, _ = make(offers, emag_dry_run=True)
+        sink.push([product("A", 3), product("FARA-PERECHE", 2)])
+        st = sink.status()
+        self.assertEqual(st["unmatched_offers"], [{"id": 2, "part_number": "COD-EMAG-X", "name": "Miere afine"}])
+        self.assertEqual(st["unmatched"], ["FARA-PERECHE"])
+
+    def test_first_check_after_restart_runs_even_with_fresh_stock(self):
+        class FakeFulfilo:
+            token = "x"
+
+            def latest_orders(self):
+                return [{"id": "o1"}]
+
+            def products(self):
+                raise AssertionError("nu trebuie sa ceara Fulfilo din nou")
+
+        st = Store(":memory:")
+        st.replace_products([{"sku": "A", "name": "A", "stock": 4, "reserved": 0, "quarantine": 0, "stock_alert": 0}])
+        st.set_meta("last_stock_sync", 999_999.0)
+        st.set_meta("orders_baselined", "1")
+        st.add_seen_orders(["o1"])
+        emag = FakeEmag([offer(1, "A", stock=0)])
+        sink = EmagSink(settings(emag_dry_run=True), st, client=emag, clock=lambda: 1_000_000.0)
+        svc = SyncService(FakeFulfilo(), st, settings(), sinks=[sink], clock=lambda: 1_000_000.0)
+        self.assertIsNone(svc.tick())
+        self.assertEqual(len(sink.status()["changes"]), 1)
+
+
 class Quantities(unittest.TestCase):
     def test_subtracts_reserved_and_buffer_and_clamps(self):
         sink, client, _ = make([offer(1, "A", stock=0), offer(2, "B", stock=0), offer(3, "C", stock=0)], emag_stock_buffer=2)

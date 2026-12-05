@@ -54,7 +54,9 @@ class EmagSink(StockSink):
         self.clock = clock
         self._client = client
         self._lock = threading.RLock()
-        self._retry = False
+        # True la pornire: prima verificare dupa restart ruleaza sincronizarea chiar daca stocul din Fulfilo
+        # e deja proaspat (altfel, dupa activare, planul ar aparea abia la urmatoarea comanda sau zilnic)
+        self._retry = True
         self._last_attempt = 0.0
 
     # --- stare
@@ -134,6 +136,7 @@ class EmagSink(StockSink):
         in_sync: list[tuple] = []  # (sku, id oferta, valoare) deja egale cu eMAG
         unmatched: list[str] = []
         ended: list[str] = []
+        used_ids: set[int] = set()
         matched = 0
         for p in view:
             sku = p["sku"]
@@ -144,6 +147,7 @@ class EmagSink(StockSink):
             if offer is None or not isinstance(offer.get("id"), int):
                 unmatched.append(sku)
                 continue
+            used_ids.add(offer["id"])
             if offer.get("status") == 2:  # End of Life: nu mai are rost sa-i schimbam stocul
                 ended.append(sku)
                 continue
@@ -165,6 +169,12 @@ class EmagSink(StockSink):
             "offers_in_emag": len(offers),
             "matched": matched,
             "unmatched": unmatched,
+            # oferte eMAG pe care nu le-a revendicat niciun SKU Fulfilo: ajuta la legarea manuala (emag_sku_overrides)
+            "unmatched_offers": [
+                {"id": o.get("id"), "part_number": o.get("part_number") or "", "name": o.get("name") or ""}
+                for o in offers
+                if o.get("id") not in used_ids
+            ][:200],
             "ended": ended,
             "changes": changes,
             "pushed": 0,

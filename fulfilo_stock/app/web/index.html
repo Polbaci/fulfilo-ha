@@ -60,6 +60,14 @@
 </table>
 </div>
 <div class="muted" id="emag-unmatched" style="margin-top:8px"></div>
+<div id="emag-offers-box" hidden>
+  <h2>Oferte eMAG fara SKU corespunzator in Fulfilo</h2>
+  <div class="muted">Compara <b>part_number</b> din eMAG cu SKU-urile din lista de mai sus; le legi cu <b>emag_sku_overrides</b>, de forma SKU=ID.</div>
+  <div class="scroll"><table>
+    <thead><tr><th>ID oferta</th><th>part_number</th><th>Produs</th></tr></thead>
+    <tbody id="emag-offers"></tbody>
+  </table></div>
+</div>
 <script>
 const COLS = [
   ['sku','SKU',false], ['name','Produs',false], ['available','Disponibil',true],
@@ -148,6 +156,10 @@ async function loadEmag() {
   });
   const um = e.unmatched || [];
   $('emag-unmatched').textContent = um.length ? 'Fara pereche in eMAG (ignorate): ' + um.join(', ') : '';
+  const uo = e.unmatched_offers || [];
+  $('emag-offers-box').hidden = !uo.length;
+  const ob = $('emag-offers'); ob.replaceChildren();
+  uo.forEach(o => { const tr = el('tr'); tr.append(el('td', o.id), el('td', o.part_number), el('td', o.name)); ob.appendChild(tr); });
 }
 $('emag-sync').onclick = async () => {
   const b = $('emag-sync');
