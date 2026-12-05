@@ -52,16 +52,48 @@ Lipeste `dashboard/fulfilo-stock.yaml` ca vedere noua (editor brut). Add-on-ul a
 
 Excluderile se aplica la afisare, nu la sincronizare: dupa ce schimbi optiunile si repornesti add-on-ul, efectul e imediat, fara sa mai ceri datele din Fulfilo. Un produs ascuns isi pierde senzorul din Home Assistant (devine „indisponibil"), iar la `hide_out_of_stock` produsul reapare cand revine in stoc.
 
-## Endpoint-uri Fulfilo folosite
-`GET /v1/products` (stock, reserved, quarantine, stock_alert) si `GET /v1/orders` (doar detectarea comenzilor noi). Ambele sunt doar de citire.
+## Endpoint-uri folosite
+**Fulfilo:** `GET /v1/products` (stock, reserved, quarantine, stock_alert) si `GET /v1/orders` (doar detectarea comenzilor noi), ambele doar de citire.
+**eMAG (doar daca activezi sincronizarea):** `POST /product_offer/read` (citire oferte) si `POST /offer/save` (actualizare stoc).
 
 ## De verificat la prima rulare
 - **Paginarea.** Documentatia spune doar „Paginated set of …”. Codul presupune forma uzuala `{data, links, meta}` si accepta si lista simpla. Daca vezi mai putine produse decat ai, deschide `/api/status` si jurnalul add-on-ului.
 - **Ce inseamna `stock` vs `reserved`.** Documentatia nu spune daca `stock` include deja rezervatul. Implicit disponibil = stoc − rezervat; daca valorile nu se potrivesc cu Fulfilo, pune `subtract_reserved: false`.
 - **Stoc mic.** Un produs e „stoc mic” cand `stock_alert > 0` si disponibilul ≤ `stock_alert`; „epuizat” cand disponibilul e 0.
 
-## eMAG (mai tarziu)
-`fulfilo_stock/app/sinks/` are interfata `StockSink`; dupa fiecare reimprospatare reusita se apeleaza `push(products)` pentru sink-urile active. `emag.py` este doar un schelet. Inainte sa-l implementezi, verifica in Fulfilo daca magazinul eMAG nu are deja activat `sync_stock`.
+## Sincronizare stoc Fulfilo → eMAG (v0.3.0)
+
+Add-on-ul poate trimite stocul din Fulfilo in ofertele tale eMAG, **dupa SKU**. Este oprita implicit, iar la prima pornire lucreaza in **mod simulare**: calculeaza si arata ce ar trimite, fara sa scrie nimic in eMAG.
+
+**Cum se potrivesc produsele:** SKU-ul din Fulfilo trebuie sa fie egal cu `part_number` al ofertei din eMAG (litere mari/mici nu conteaza). Produsele fara pereche in eMAG sunt ignorate si apar in lista „Fara pereche" din pagina add-on-ului; nu se creeaza oferte noi. Daca un SKU difera, il legi manual cu `emag_sku_overrides`, ex. `MI-AF-400-STC=123456` (id-ul ofertei din eMAG, cel pe care il folosesti ca „id intern produs").
+
+**Ce se trimite:** stocul disponibil din pagina (stoc − rezervat daca `subtract_reserved`) minus `emag_stock_buffer`, intre 0 si 65535. SKU-urile din `exclude_skus` nu se trimit. Produsele epuizate se trimit cu 0 (`hide_out_of_stock` nu are efect aici).
+
+**Cand:** dupa fiecare reimprospatare a stocului din Fulfilo (comanda noua sau zilnic), doar pentru ce s-a schimbat fata de ultima valoare trimisa. Daca o trimitere esueaza (retea, limita de cereri, eroare eMAG), reincearca la 10 minute. Butonul **Sincronizeaza tot cu eMAG** din pagina add-on-ului compara toate SKU-urile cu stocul real din eMAG si trimite diferentele.
+
+**De ce doar schimbarile:** o comanda primita pe eMAG scade stocul acolo. Daca Fulfilo nu are inca acea comanda, ar trimite valoarea veche si ai putea vinde de doua ori aceeasi bucata. De aceea nu suprascriem un stoc din eMAG doar pentru ca difera; trimitem cand se schimba valoarea din Fulfilo.
+
+### Activare, pas cu pas
+1. In contul eMAG Marketplace creeaza un utilizator cu drept de API si **adauga IP-ul public al retelei tale in lista de IP-uri permise**. eMAG accepta apeluri doar de la IP-uri inregistrate; daca IP-ul tau public se schimba (nu e fix), apelurile vor primi 401/403 pana il actualizezi.
+2. In configurarea add-on-ului completeaza `emag_username` si `emag_password`, pune `emag_enabled: true`, lasa `emag_dry_run: true`, salveaza si reporneste.
+3. Deschide pagina add-on-ului, sectiunea **Sincronizare eMAG**: verifica „potrivite dupa SKU”, lista „Fara pereche” si tabelul „Stoc de trimis”.
+4. Cand planul e corect, pune `emag_dry_run: false` si reporneste. Prima rulare trimite diferentele.
+
+| Optiune | Implicit | Rol |
+|---|---|---|
+| `emag_enabled` | false | Porneste sincronizarea |
+| `emag_dry_run` | true | Doar arata planul, nu scrie in eMAG |
+| `emag_base_url` | `https://marketplace-api.emag.ro/api-3` | RO; pentru BG/HU foloseste domeniul `.bg` / `.hu` |
+| `emag_username`, `emag_password` | – | Credentialele API eMAG (raman doar in configurarea add-on-ului) |
+| `emag_warehouse_id` | 1 | Depozitul eMAG; 1 daca ai un singur depozit |
+| `emag_stock_buffer` | 0 | Bucati pastrate pe loc, scazute din stocul trimis |
+| `emag_sku_overrides` | `[]` | Legaturi manuale `SKU=ID_OFERTA` |
+
+### Limite
+- Functioneaza pentru oferte livrate de tine; la ofertele „Fulfilled by eMAG" stocul il gestioneaza eMAG.
+- Ofertele cu status „End of Life” sunt sarite.
+- Respecta limitele eMAG: cel mult 3 cereri/secunda si 50 de oferte per cerere.
+- Daca Fulfilo are deja activata sincronizarea cu eMAG pentru aceleasi produse, nu porni si sincronizarea asta, ca sa nu scrie doua sisteme acelasi stoc.
 
 ## Dezvoltare locala
 ```bash

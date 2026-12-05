@@ -64,12 +64,24 @@ def make_handler(service, store, settings):
                 )
             elif path == "/api/status":
                 self._json(service.status())
+            elif path == "/api/emag":
+                sink = service.sink("emag")
+                self._json(sink.status() if sink else {"enabled": False, "configured": False})
             else:
                 self._json({"error": "not found"}, 404)
 
         def do_POST(self):
-            if self._path() == "/api/refresh":
+            path = self._path()
+            if path == "/api/refresh":
                 self._json({"accepted": service.request_refresh()})
+            elif path == "/api/emag/sync":
+                sink = service.sink("emag")
+                if not sink or not sink.enabled:
+                    self._json({"error": "sincronizarea eMAG este dezactivata sau neconfigurata"}, 400)
+                else:
+                    sink.reset_cache()  # reconciliaza toate SKU-urile cu stocul real din eMAG
+                    service.push_sinks()
+                    self._json(sink.status())
             else:
                 self._json({"error": "not found"}, 404)
 

@@ -15,6 +15,14 @@ class Settings:
     subtract_reserved: bool = True
     exclude_skus: list[str] = field(default_factory=list)
     hide_out_of_stock: bool = False
+    emag_enabled: bool = False
+    emag_dry_run: bool = True
+    emag_base_url: str = "https://marketplace-api.emag.ro/api-3"
+    emag_username: str = ""
+    emag_password: str = ""
+    emag_warehouse_id: int = 1
+    emag_stock_buffer: int = 0
+    emag_sku_overrides: dict = field(default_factory=dict)
     log_level: str = "info"
     data_dir: str = "/data"
     port: int = 8099
@@ -38,6 +46,19 @@ def load_settings() -> Settings:
         raw_skus = raw_skus.split(",")
     s.exclude_skus = [str(x).strip() for x in raw_skus if str(x).strip()]
     s.hide_out_of_stock = bool(opts.get("hide_out_of_stock", s.hide_out_of_stock))
+    s.emag_enabled = bool(opts.get("emag_enabled", s.emag_enabled))
+    s.emag_dry_run = bool(opts.get("emag_dry_run", s.emag_dry_run))
+    s.emag_base_url = str(opts.get("emag_base_url") or s.emag_base_url).rstrip("/")
+    s.emag_username = str(os.environ.get("EMAG_USERNAME") or opts.get("emag_username") or "")
+    s.emag_password = str(os.environ.get("EMAG_PASSWORD") or opts.get("emag_password") or "")
+    s.emag_warehouse_id = int(opts.get("emag_warehouse_id", s.emag_warehouse_id))
+    s.emag_stock_buffer = max(0, int(opts.get("emag_stock_buffer", s.emag_stock_buffer)))
+    overrides: dict[str, int] = {}
+    for item in opts.get("emag_sku_overrides") or []:  # "SKU_FULFILO=ID_OFERTA_EMAG"
+        sku, _, oid = str(item).partition("=")
+        if sku.strip() and oid.strip().isdigit():
+            overrides[sku.strip().casefold()] = int(oid.strip())
+    s.emag_sku_overrides = overrides
     s.log_level = str(opts.get("log_level", s.log_level)).lower()
     s.data_dir = os.environ.get("DATA_DIR", s.data_dir)
     s.port = int(os.environ.get("PORT", s.port))

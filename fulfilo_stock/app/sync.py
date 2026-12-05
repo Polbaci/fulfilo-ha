@@ -99,6 +99,7 @@ class SyncService:
         elif now - last_sync >= self.settings.full_refresh_hours * 3600:
             reason = "daily"
         else:
+            self._retry_sinks(now)
             return None
 
         try:
@@ -111,6 +112,25 @@ class SyncService:
             log.warning("Reimprospatarea stocului a esuat (%s): %s", reason, err)
             return None
         return reason
+
+    def _retry_sinks(self, now: float) -> None:
+        """Reincearca trimiterea catre sink-urile care au esuat data trecuta, fara sa cerem din nou Fulfilo."""
+        for sink in self.sinks:
+            if sink.enabled and sink.needs_retry(now):
+                try:
+                    sink.push(self.store.get_products())
+                except Exception:
+                    log.exception("Reincercarea sink-ului %s a esuat", sink.name)
+
+    def push_sinks(self) -> None:
+        """Trimite acum stocul salvat catre toate sink-urile active (folosit de butonul din pagina web)."""
+        products = self.store.get_products()
+        for sink in self.sinks:
+            if sink.enabled:
+                sink.push(products)
+
+    def sink(self, name: str):
+        return next((s for s in self.sinks if s.name == name), None)
 
     # --- control extern
     def request_refresh(self) -> bool:
