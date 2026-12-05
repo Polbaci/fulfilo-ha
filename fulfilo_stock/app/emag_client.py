@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
@@ -27,6 +28,10 @@ AUTH_HINT = (
 
 class EmagError(Exception):
     pass
+
+
+class EmagAuthError(EmagError):
+    """401/403 sau mesaj de tip „Invalid vendor ip": acces refuzat (IP nepermis sau credentiale gresite)."""
 
 
 class EmagRateLimited(EmagError):
@@ -67,7 +72,7 @@ class EmagClient:
                 "Authorization": self._auth,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "fulfilo-ha-addon/0.3",
+                "User-Agent": "fulfilo-ha-addon/0.4",
             },
         )
         payload: Any = None
@@ -81,7 +86,7 @@ class EmagClient:
                 break
             except urllib.error.HTTPError as err:
                 if err.code in (401, 403):
-                    raise EmagError(AUTH_HINT) from err
+                    raise EmagAuthError(AUTH_HINT) from err
                 if err.code == 429:
                     raise EmagRateLimited("eMAG a raspuns 429 (limita de cereri depasita)") from err
                 if 500 <= err.code < 600:
@@ -97,7 +102,8 @@ class EmagClient:
         if payload.get("isError"):
             msgs = payload.get("messages") or []
             text = "; ".join(str(m.get("text") if isinstance(m, dict) else m) for m in msgs) or "fara detalii"
-            raise EmagError(f"eMAG a returnat eroare la {path}: {text}")
+            exc = EmagAuthError if re.search(r"\bip\b", text, re.I) else EmagError
+            raise exc(f"eMAG a returnat eroare la {path}: {text}")
         return payload
 
     def read_offers(self, max_pages: int = 200) -> list[dict]:
@@ -109,6 +115,10 @@ class EmagClient:
             if len(res) < PAGE_SIZE:
                 break
         return offers
+
+    def probe(self) -> None:
+        """Cerere minima (o oferta) ca sa verificam accesul: ridica EmagAuthError daca IP-ul/credentialele sunt refuzate."""
+        self._post("/product_offer/read", {"currentPage": 1, "itemsPerPage": 1})
 
     def save_stock(self, items: list[dict]) -> None:
         """items: [{"id": <id oferta>, "stock": [{"warehouse_id": 1, "value": N}]}], cel mult 50."""

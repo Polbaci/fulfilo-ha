@@ -31,9 +31,12 @@
   tr.low td { background:var(--warn); }
   tr.out td { background:var(--bad); }
   .err { color:#c0362c; }
+  #alert { background:#c0362c; color:#fff; padding:14px 18px; border-radius:8px; margin:0 0 14px; font-size:16px; }
+  #alert b { font-size:20px; display:block; margin-bottom:4px; }
 </style>
 </head>
 <body>
+<div id="alert" hidden></div>
 <h1>Stoc Fulfilo</h1>
 <div class="muted" id="status">Se incarca...</div>
 <div class="cards" id="cards"></div>
@@ -167,7 +170,15 @@ $('emag-sync').onclick = async () => {
   b.disabled = true;
   try { await fetch('api/emag/sync', {method: 'POST'}); } finally { b.disabled = false; loadEmag(); }
 };
-load(); loadEmag(); setInterval(load, 30000); setInterval(loadEmag, 30000);
+async function loadAccess() {
+  let a; try { a = await (await fetch('api/access')).json(); } catch (e) { return; }
+  const box = $('alert'); box.hidden = !a.problem; box.replaceChildren();
+  if (!a.problem) return;
+  box.append(el('b', 'eMAG: acces refuzat / IP schimbat'),
+    el('div', 'IP public acum: ' + (a.ip || '?') + (a.last_ok_ip ? ' · ultimul IP cu acces: ' + a.last_ok_ip : '')),
+    el('div', 'Adauga IP-ul in eMAG: Contul meu → Detalii tehnice → Adauga IP nou. ' + (a.detail || '')));
+}
+load(); loadEmag(); loadAccess(); setInterval(loadAccess, 30000); setInterval(load, 30000); setInterval(loadEmag, 30000);
 </script>
 </body>
 </html>

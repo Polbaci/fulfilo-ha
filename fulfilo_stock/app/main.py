@@ -10,6 +10,7 @@ from .fulfilo import FulfiloClient
 from .server import serve
 from .sinks.emag import EmagSink
 from .store import Store
+from .watch import AccessWatcher
 from .sync import SyncService
 
 
@@ -25,11 +26,13 @@ def main() -> None:
     client = FulfiloClient(settings.base_url, settings.api_token)
     service = SyncService(client, store, settings, sinks=[EmagSink(settings, store)])
 
+    watcher = AccessWatcher(settings, store)
     stop = threading.Event()
+    threading.Thread(target=watcher.run_forever, args=(stop,), name="access-watch", daemon=True).start()
     thread = threading.Thread(target=service.run_forever, args=(stop,), name="scheduler", daemon=True)
     thread.start()
 
-    httpd = serve(service, store, settings)
+    httpd = serve(service, store, settings, watcher)
 
     def shutdown(*_):
         log.info("Opresc...")
