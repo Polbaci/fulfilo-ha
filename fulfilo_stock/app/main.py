@@ -23,7 +23,7 @@ def main() -> None:
 
     store = Store(os.path.join(settings.data_dir, "fulfilo.db"))
     client = FulfiloClient(settings.base_url, settings.api_token)
-    service = SyncService(client, store, settings, sinks=[EmagSink()])
+    service = SyncService(client, store, settings, sinks=[EmagSink(settings, store)])
 
     stop = threading.Event()
     thread = threading.Thread(target=service.run_forever, args=(stop,), name="scheduler", daemon=True)

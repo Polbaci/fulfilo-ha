@@ -12,6 +12,9 @@
   * { box-sizing: border-box; }
   body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
   h1 { font-size:20px; margin:0 0 4px; }
+  [hidden] { display:none !important; }
+  h2 { font-size:17px; margin:30px 0 6px; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; background:var(--head); border:1px solid var(--line); }
   .muted { color:var(--muted); font-size:13px; }
   .cards { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; }
   .card { border:1px solid var(--line); border-radius:8px; padding:8px 14px; min-width:120px; }
@@ -44,6 +47,19 @@
   <tbody id="rows"></tbody>
 </table>
 </div>
+
+<h2>Sincronizare eMAG <span class="pill" id="emag-mode"></span></h2>
+<div class="muted" id="emag-status"></div>
+<div class="bar" id="emag-bar" hidden>
+  <button id="emag-sync">Sincronizeaza tot cu eMAG</button>
+</div>
+<div class="scroll" id="emag-table" hidden>
+<table>
+  <thead><tr><th>SKU</th><th>Produs</th><th class="n">In eMAG / ultimul trimis</th><th class="n">Stoc de trimis</th></tr></thead>
+  <tbody id="emag-rows"></tbody>
+</table>
+</div>
+<div class="muted" id="emag-unmatched" style="margin-top:8px"></div>
 <script>
 const COLS = [
   ['sku','SKU',false], ['name','Produs',false], ['available','Disponibil',true],
@@ -108,7 +124,38 @@ $('refresh').onclick = async () => {
   const b = $('refresh'); b.disabled = true;
   try { await fetch('api/refresh', {method: 'POST'}); setTimeout(load, 4000); } finally { setTimeout(() => b.disabled = false, 5000); }
 };
-load(); setInterval(load, 30000);
+async function loadEmag() {
+  let e;
+  try { e = await (await fetch('api/emag')).json(); } catch (err) { return; }
+  const mode = $('emag-mode'), st = $('emag-status');
+  const active = e.enabled;
+  mode.textContent = !e.configured ? 'neconfigurata' : !e.enabled ? 'dezactivata' : e.dry_run ? 'simulare (nu se trimite nimic)' : 'activa';
+  $('emag-bar').hidden = !active;
+  $('emag-table').hidden = !(active && (e.changes || []).length);
+  st.replaceChildren();
+  if (!e.configured) { st.textContent = 'Completeaza emag_username si emag_password in configurarea add-on-ului, apoi activeaza emag_enabled.'; return; }
+  if (!e.enabled) { st.textContent = 'Activeaza emag_enabled in configurarea add-on-ului.'; return; }
+  if (!e.at) { st.textContent = 'Inca nu a rulat. Ruleaza dupa urmatoarea reimprospatare a stocului sau la apasarea butonului.'; return; }
+  st.append(fmt(new Date(e.at * 1000).toISOString()) + ' · oferte in eMAG: ' + (e.offers_in_emag ?? '-') +
+    ' · potrivite dupa SKU: ' + (e.matched ?? 0) + ' · de modificat: ' + (e.changes || []).length +
+    (e.dry_run ? '' : ' · trimise: ' + (e.pushed || 0)));
+  if (e.error) st.appendChild(el('span', ' · Eroare: ' + e.error, 'err'));
+  const body = $('emag-rows'); body.replaceChildren();
+  (e.changes || []).forEach(c => {
+    const tr = el('tr');
+    tr.append(el('td', c.sku), el('td', c.name), el('td', c.from ?? '?', 'n'), el('td', c.to, 'n'));
+    body.appendChild(tr);
+  });
+  const um = e.unmatched || [];
+  $('emag-unmatched').textContent = um.length ? 'Fara pereche in eMAG (ignorate): ' + um.join(', ') : '';
+}
+$('emag-sync').onclick = async () => {
+  const b = $('emag-sync');
+  if (!confirm('Se compara toate SKU-urile cu stocul real din eMAG si se trimit diferentele. Continui?')) return;
+  b.disabled = true;
+  try { await fetch('api/emag/sync', {method: 'POST'}); } finally { b.disabled = false; loadEmag(); }
+};
+load(); loadEmag(); setInterval(load, 30000); setInterval(loadEmag, 30000);
 </script>
 </body>
 </html>

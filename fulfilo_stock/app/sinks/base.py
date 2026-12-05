@@ -9,3 +9,7 @@ class StockSink:
     def push(self, products: list[dict]) -> None:
         """Trimite lista normalizata de produse (sku, stock, reserved, ...) catre destinatie."""
         raise NotImplementedError
+
+    def needs_retry(self, now: float) -> bool:
+        """True daca ultima trimitere a esuat si a trecut destul timp pentru o noua incercare."""
+        return False
