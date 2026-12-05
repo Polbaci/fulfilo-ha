@@ -102,3 +102,9 @@ python3 -m unittest tests.test_sync
 FULFILO_TOKEN=... DATA_DIR=./data OPTIONS_PATH=./none PORT=8099 python3 -m app.main
 ```
 Doar biblioteca standard Python, fara dependente.
+
+## Alerta IP eMAG (v0.4.0)
+Setezi `emag_allowed_ip` = IP-ul pe care l-ai permis in eMAG (daca il lasi gol, referinta e primul IP vazut). La fiecare
+`ip_check_minutes` (implicit 10) add-on-ul afla IP-ul public; daca e la fel, nu se intampla nimic, iar cand difera
+**nu se face nicio cerere catre eMAG**: apare un banner rosu in add-on si `binary_sensor.fulfilo_emag_problem` devine on
+(plus `sensor.fulfilo_public_ip`). Adauga noul IP: Contul meu > Detalii tehnice > Adauga IP nou.

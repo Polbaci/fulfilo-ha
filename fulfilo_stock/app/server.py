@@ -14,7 +14,7 @@ log = logging.getLogger("server")
 _WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
 
-def make_handler(service, store, settings):
+def make_handler(service, store, settings, watcher=None):
     with open(os.path.join(_WEB_DIR, "index.html"), "rb") as fh:
         index_html = fh.read()
 
@@ -67,6 +67,8 @@ def make_handler(service, store, settings):
             elif path == "/api/emag":
                 sink = service.sink("emag")
                 self._json(sink.status() if sink else {"enabled": False, "configured": False})
+            elif path == "/api/access":
+                self._json(watcher.status() if watcher else {})
             else:
                 self._json({"error": "not found"}, 404)
 
@@ -88,7 +90,7 @@ def make_handler(service, store, settings):
     return Handler
 
 
-def serve(service, store, settings) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer(("0.0.0.0", settings.port), make_handler(service, store, settings))
+def serve(service, store, settings, watcher=None) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer(("0.0.0.0", settings.port), make_handler(service, store, settings, watcher))
     log.info("Server pornit pe portul %d", settings.port)
     return httpd
