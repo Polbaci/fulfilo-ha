@@ -158,6 +158,18 @@ def norm_phone(v) -> str:
     return t
 
 
+def is_genius(order: dict) -> bool:
+    """Client eMAG Genius: emag_club=1 sau flag membership=premium / genius_delivery_fee."""
+    if str(order.get("emag_club") or "0") in ("1", "true", "True"):
+        return True
+    for f in order.get("flags") or []:
+        if not isinstance(f, dict):
+            continue
+        if f.get("flag") == "genius_delivery_fee" or (f.get("flag") == "membership" and str(f.get("value")).lower() == "premium"):
+            return True
+    return False
+
+
 def build_awb_request(order: dict, settings, sender: dict) -> tuple[dict, list[str]]:
     """Cererea eMAG /awb/save pentru o comanda. Ramburs (COD) nu e suportat: suma s-ar putea calcula gresit."""
     problems: list[str] = []
@@ -186,10 +198,20 @@ def build_awb_request(order: dict, settings, sender: dict) -> tuple[dict, list[s
         "order_id": order.get("id"), "sender": sender, "receiver": receiver,
         "is_oversize": 0, "envelope_number": 0, "parcel_number": 1, "weight": settings.awb_weight_kg, "cod": 0,
     }
+    locker_account = getattr(settings, "awb_locker_courier_account_id", 0)
     if _s(details.get("locker_id")):
         item["locker_id"] = _s(details.get("locker_id"))
-    if settings.awb_courier_account_id:
-        item["courier_account_id"] = settings.awb_courier_account_id
+    # livrarea la locker are nevoie de un cont de curier pentru lockere (DPD/Sameday „Regular" nu merge)
+    # locker -> cont locker; client Genius (livrare la adresa) -> cont Genius; altfel contul implicit
+    if _s(details.get("locker_id")):
+        account = locker_account
+    elif is_genius(order):
+        account = getattr(settings, "awb_genius_courier_account_id", 0)
+    else:
+        account = 0
+    account = account or settings.awb_courier_account_id
+    if account:
+        item["courier_account_id"] = account
     return item, problems
 
 
