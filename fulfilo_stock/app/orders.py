@@ -2,7 +2,7 @@
 
 Flux: utilizatorul genereaza AWB-ul in eMAG si da „procesare". In pagina add-on-ului vede comenzile din ultimele
 zile; „Previzualizeaza" arata exact ce s-ar trimite, „Importa" creeaza comanda in Fulfilo (POST /v1/orders) cu
-datele clientului, produsele (SKU = part_number din eMAG), AWB-ul (PDF + numar) si order_shop_id = id-ul comenzii eMAG.
+datele clientului, produsele (SKU = part_number din eMAG), AWB-ul (daca eMAG il ofera; altfel il atasezi tu in Fulfilo) si order_shop_id = id-ul comenzii eMAG.
 Protectii: o comanda deja importata (memorata local sau gasita in Fulfilo dupa order_shop_id) nu se mai creeaza.
 Nimic nu se scrie in eMAG.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -92,7 +93,8 @@ def build_fulfilo_order(order: dict, awb: dict | None, shop_id: str, status: str
     for p in order.get("products") or []:
         if not isinstance(p, dict) or p.get("status") == 0:  # produs anulat
             continue
-        sku = _s(p.get("part_number") or p.get("ext_part_number"))
+        # SKU-ul vanzatorului (cel din Fulfilo) e in ext_part_number; part_number e codul intern eMAG (ex. 10-72612)
+        sku = _s(p.get("ext_part_number") or p.get("part_number"))
         if not sku:
             problems.append(f"produs fara part_number (id {p.get('id')})")
             continue
@@ -133,7 +135,7 @@ def build_fulfilo_order(order: dict, awb: dict | None, shop_id: str, status: str
         "shipping_cost": order.get("shipping_tax"),
         "currency": next((p.get("currency") for p in order.get("products") or [] if isinstance(p, dict) and p.get("currency")), None),
         "tags": "emag",
-        "customer_notes": None,
+        "customer_notes": (f"Locker: {_s(details.get('locker_name'))}" if locker and _s(details.get("locker_name")) else None),
         "custom_awb_number": (awb or {}).get("number") or None,
         "products": products,
     }
@@ -141,6 +143,49 @@ def build_fulfilo_order(order: dict, awb: dict | None, shop_id: str, status: str
         if not fields[key]:
             problems.append(f"lipseste {key}")
     return {k: v for k, v in fields.items() if v is not None}, problems
+
+
+def norm_phone(v) -> str:
+    """eMAG cere ^\\+?[0-9]{8,11}$: scoatem spatii/puncte; 0040712... -> +40712..."""
+    t = re.sub(r"[^0-9+]", "", _s(v))
+    if t.startswith("00"):
+        t = "+" + t[2:]
+    return t
+
+
+def build_awb_request(order: dict, settings, sender: dict) -> tuple[dict, list[str]]:
+    """Cererea eMAG /awb/save pentru o comanda. Ramburs (COD) nu e suportat: suma s-ar putea calcula gresit."""
+    problems: list[str] = []
+    c = order.get("customer") or {}
+    details = order.get("details") if isinstance(order.get("details"), dict) else {}
+    if order.get("payment_mode_id") == 1:
+        problems.append("comanda cu ramburs: AWB-ul se genereaza manual (suma de incasat nu se calculeaza automat)")
+    if order.get("status") not in (2, 3):
+        problems.append("comanda trebuie sa fie in lucru (confirmata) ca sa emiti AWB")
+    name = _s(c.get("shipping_contact")) or _s(c.get("name"))
+    phone = norm_phone(c.get("shipping_phone") or c.get("phone_1"))
+    try:
+        loc = int(c.get("shipping_locality_id"))
+    except (TypeError, ValueError):
+        loc = 0
+        problems.append("lipseste shipping_locality_id (locatia clientului in eMAG)")
+    if len(name) < 3:
+        problems.append("nume destinatar prea scurt")
+    if not re.match(r"^\+?[0-9]{8,11}$", phone):
+        problems.append(f"telefon destinatar invalid pentru eMAG: {phone or '-'}")
+    receiver = {"name": name, "contact": name, "phone1": phone, "locality_id": loc, "street": _s(c.get("shipping_street")),
+                "legal_entity": 1 if c.get("legal_entity") else 0}
+    if _s(c.get("shipping_postal_code")):
+        receiver["zipcode"] = _s(c.get("shipping_postal_code"))
+    item = {
+        "order_id": order.get("id"), "sender": sender, "receiver": receiver,
+        "is_oversize": 0, "envelope_number": 0, "parcel_number": 1, "weight": settings.awb_weight_kg, "cod": 0,
+    }
+    if _s(details.get("locker_id")):
+        item["locker_id"] = _s(details.get("locker_id"))
+    if settings.awb_courier_account_id:
+        item["courier_account_id"] = settings.awb_courier_account_id
+    return item, problems
 
 
 class OrderService:
@@ -178,7 +223,75 @@ class OrderService:
             return self.settings.fulfilo_shop_id, shops
         if len(shops) == 1:
             return str(shops[0]["id"]), shops
+        # profilul nu listeaza magazine: daca toate produsele din Fulfilo au acelasi shop_id, e magazinul nostru
+        ids = {p.get("shop_id") for p in self.store.get_products() if p.get("shop_id")}
+        if not shops and len(ids) == 1:
+            return str(next(iter(ids))), shops
         return "", shops
+
+    # --- AWB (emis prin API)
+    def _awbs(self) -> dict:
+        raw = self.store.get_meta("orders_awb")
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            data = {}
+        return data if isinstance(data, dict) else {}
+
+    def _save_awb(self, order_id, info: dict) -> None:
+        data = self._awbs()
+        data[str(order_id)] = info
+        self.store.set_meta("orders_awb", json.dumps(data))
+
+    def sender(self) -> dict:
+        s = self.settings
+        if s.awb_sender_name and s.awb_sender_phone and s.awb_sender_locality_id and s.awb_sender_street:
+            out = {"name": s.awb_sender_name, "contact": s.awb_sender_contact or s.awb_sender_name,
+                   "phone1": norm_phone(s.awb_sender_phone), "locality_id": s.awb_sender_locality_id, "street": s.awb_sender_street}
+            if s.awb_sender_zipcode:
+                out["zipcode"] = s.awb_sender_zipcode
+            if s.awb_sender_address_id:
+                out["address_id"] = s.awb_sender_address_id
+            return out
+        raise FulfiloError("expeditorul AWB nu e configurat: completeaza awb_sender_* in add-on (vezi /api/awb/context pentru adresele din eMAG)")
+
+    def context(self) -> dict:
+        """Adresele si conturile de curier din eMAG, ca sa completezi expeditorul/curierul."""
+        client = self._emag()
+        return {"addresses": client.read_addresses(), "courier_accounts": client.read_courier_accounts()}
+
+    def _poll_awb(self, client, info: dict, tries: int = 8):
+        for _ in range(tries):
+            ref = {"reservation_id": info.get("reservation_id")} if info.get("reservation_id") else {"emag_id": info.get("emag_id")}
+            for a in client.read_awb(**ref):
+                got = pick_awb(a.get("order_id") or info.get("order_id"), [{**a, "order_id": a.get("order_id") or info.get("order_id")}])
+                if got and got.get("number"):
+                    return got
+            time.sleep(3)
+        return None
+
+    def ensure_awb(self, order: dict, client) -> dict:
+        """AWB-ul comenzii: reia unul deja emis de noi sau emite unul nou (o singura data per comanda)."""
+        oid = order.get("id")
+        info = self._awbs().get(str(oid))
+        if not info:
+            item, problems = build_awb_request(order, self.settings, self.sender())
+            if problems:
+                raise FulfiloError("; ".join(problems))
+            res = client.save_awb(item).get("results")
+            first = res[0] if isinstance(res, list) and res else (res if isinstance(res, dict) else {})
+            info = {"order_id": oid, "reservation_id": first.get("reservation_id"), "emag_id": first.get("emag_id") or first.get("id"), "at": self.clock()}
+            if not info["reservation_id"] and not info["emag_id"]:
+                raise FulfiloError(f"eMAG nu a intors id-ul AWB-ului: {json.dumps(res)[:300]}")
+            self._save_awb(oid, info)  # inainte de orice altceva: nu emitem a doua oara
+            log.info("AWB emis pentru comanda %s: %s", oid, info)
+        if not info.get("number"):
+            got = self._poll_awb(client, info)
+            if not got:
+                raise FulfiloError("AWB emis, dar eMAG nu l-a livrat inca; apasa din nou peste cateva secunde (nu se emite altul)")
+            info.update(number=got["number"], emag_id=got["emag_id"] or info.get("emag_id"))
+            self._save_awb(oid, info)
+        return info
 
     def _skus(self) -> set[str]:
         return {str(p.get("sku") or "").strip().casefold() for p in self.store.get_products()}
@@ -200,8 +313,6 @@ class OrderService:
             fields, problems = build_fulfilo_order(o, awb, shop, self.settings.fulfilo_order_status)
             if o.get("status") == 0:
                 problems.append("comanda anulata")
-            if not awb:
-                problems.append("AWB-ul nu apare in datele comenzii eMAG")
             for p in fields.get("products", []):
                 if p["sku"].casefold() not in skus:
                     problems.append(f"SKU {p['sku']} nu exista in Fulfilo")
@@ -234,10 +345,6 @@ class OrderService:
         fields, problems = build_fulfilo_order(order, awb, shop, self.settings.fulfilo_order_status)
         if order.get("status") == 0:
             problems.append("comanda anulata")
-        if not awb:
-            problems.append("AWB-ul nu apare in datele comenzii eMAG")
-        elif not awb.get("emag_id"):
-            problems.append("AWB fara emag_id: nu pot descarca PDF-ul")
         skus = self._skus()
         for p in fields.get("products", []):
             if p["sku"].casefold() not in skus:
@@ -253,11 +360,19 @@ class OrderService:
         return order
 
     def preview(self, order_id: int) -> dict:
-        _, fields, awb, problems = self._prepare(order_id)
-        return {"order_id": order_id, "fields": fields, "awb": awb, "problems": problems,
-                "note": "PDF-ul AWB se descarca din eMAG si se ataseaza ca custom_awb la import. Totalul nu se trimite: verifica-l in Fulfilo."}
+        client, fields, awb, problems = self._prepare(order_id)
+        awb_request, awb_problems = None, []
+        try:
+            order = client.read_orders(order_id=order_id)[0]
+            awb_request, awb_problems = build_awb_request(order, self.settings, self.sender())
+        except Exception as err:  # noqa: BLE001 - previzualizarea nu trebuie sa pice din cauza expeditorului
+            awb_problems = [str(err)]
+        issued = self._awbs().get(str(order_id))
+        return {"order_id": order_id, "fields": fields, "awb": awb or issued, "problems": problems,
+                "awb_request_if_generated": awb_request, "awb_problems": awb_problems,
+                "note": "Comanda se creeaza FARA AWB (AWB-ul il atasezi tu manual in Fulfilo); daca eMAG ar da AWB-ul in comanda, se trimite si el. Totalul nu se trimite: verifica-l in Fulfilo."}
 
-    def import_order(self, order_id: int) -> dict:
+    def import_order(self, order_id: int, generate_awb: bool = False) -> dict:
         if not self._lock.acquire(blocking=False):
             raise FulfiloError("alt import este in curs")
         try:
@@ -270,9 +385,15 @@ class OrderService:
             client, fields, awb, problems = self._prepare(order_id)
             if problems:
                 raise FulfiloError("; ".join(problems))
-            pdf = client.read_awb_pdf(awb["emag_id"])
-            name = f"AWB-{awb.get('number') or order_id}.pdf"
-            created = self.fulfilo.create_order(fields, {"custom_awb": (name, pdf, "application/pdf")})
+            if generate_awb or str(order_id) in self._awbs():
+                order = client.read_orders(order_id=order_id)[0]
+                awb = self.ensure_awb(order, client)
+                fields["custom_awb_number"] = awb["number"]
+            files = None
+            if awb and awb.get("emag_id"):  # doar daca eMAG ofera AWB-ul prin API
+                pdf = client.read_awb_pdf(awb["emag_id"])
+                files = {"custom_awb": (f"AWB-{awb.get('number') or order_id}.pdf", pdf, "application/pdf")}
+            created = self.fulfilo.create_order(fields, files)
             fid = created.get("id") if isinstance(created, dict) else None
             self._mark(order_id, fid or "?")
             log.info("Comanda eMAG %s importata in Fulfilo (%s)", order_id, fid)

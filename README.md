@@ -118,9 +118,17 @@ trimit (probabil Fulfilo a raspuns gol/gresit), restul modificarilor merg normal
 Pagina add-on-ului are sectiunea **Comenzi eMAG → Fulfilo**. Tu generezi AWB-ul si dai „procesare" in eMAG; apoi apesi
 „Incarca comenzile" (ultimele `orders_days`, implicit 2). Pentru fiecare comanda: **Previzualizeaza** arata exact ce se trimite,
 **Importa** creeaza comanda in Fulfilo (`POST /v1/orders`) cu datele clientului, produsele (SKU = `part_number` din eMAG),
-AWB-ul (PDF descarcat din eMAG ca `custom_awb` + `custom_awb_number`) si `order_shop_id` = id-ul comenzii eMAG.
+AWB-ul NU se trimite (il atasezi tu manual in Fulfilo dupa creare; se trimite doar daca eMAG il ofera prin API) si `order_shop_id` = id-ul comenzii eMAG.
 Nimic nu se scrie in eMAG. Protectii: o comanda importata o data nu se mai creeaza (memorat local si verificat in Fulfilo dupa
 `order_shop_id`); importul e blocat daca lipsesc AWB, telefon/adresa sau SKU-ul nu exista in Fulfilo.
 
 Optiuni: `fulfilo_shop_id` (uuid-ul magazinului eMAG din Fulfilo; daca ai un singur magazin se alege singur),
 `fulfilo_order_status` (`pre-confirmed` implicit; `confirmed` porneste direct procesarea in Fulfilo), `orders_days`.
+
+## AWB generat din add-on (v0.7.0)
+Butonul **Genereaza AWB + importa** emite un AWB REAL in eMAG (`POST /awb/save`; curierul e anuntat), asteapta numarul si
+descarca PDF-ul (`awb/read_pdf`), apoi creeaza comanda in Fulfilo cu `custom_awb` + `custom_awb_number`. AWB-ul se emite o
+singura data per comanda (se memoreaza inainte de import; daca importul esueaza, la reincercare se reia acelasi AWB).
+Doar pentru comenzi „in lucru" si **fara ramburs** (suma de incasat nu se calculeaza automat); colet: 1, greutate `awb_weight_kg`.
+Expeditorul se configureaza cu `awb_sender_*` (adresele tale eMAG: `/api/awb/context`); `awb_courier_account_id` optional
+(contul de curier, tot din `/api/awb/context`). Previzualizarea arata cererea de AWB fara sa o trimita.
