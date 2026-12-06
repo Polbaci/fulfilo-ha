@@ -113,3 +113,14 @@ Setezi `emag_allowed_ip` = IP-ul pe care l-ai permis in eMAG (daca il lasi gol, 
 Daca mai mult de `emag_zero_guard` produse (implicit 2) ar trece deodata pe 0 in eMAG din stoc pozitiv, zerourile NU se
 trimit (probabil Fulfilo a raspuns gol/gresit), restul modificarilor merg normal. Se vede in pagina add-on-ului si in
 `binary_sensor.fulfilo_emag_zero_guard`. Daca zerourile sunt reale, apasa „Sincronizeaza tot cu eMAG" si confirma.
+
+## Comenzi eMAG → Fulfilo (v0.6.0, manual)
+Pagina add-on-ului are sectiunea **Comenzi eMAG → Fulfilo**. Tu generezi AWB-ul si dai „procesare" in eMAG; apoi apesi
+„Incarca comenzile" (ultimele `orders_days`, implicit 2). Pentru fiecare comanda: **Previzualizeaza** arata exact ce se trimite,
+**Importa** creeaza comanda in Fulfilo (`POST /v1/orders`) cu datele clientului, produsele (SKU = `part_number` din eMAG),
+AWB-ul (PDF descarcat din eMAG ca `custom_awb` + `custom_awb_number`) si `order_shop_id` = id-ul comenzii eMAG.
+Nimic nu se scrie in eMAG. Protectii: o comanda importata o data nu se mai creeaza (memorat local si verificat in Fulfilo dupa
+`order_shop_id`); importul e blocat daca lipsesc AWB, telefon/adresa sau SKU-ul nu exista in Fulfilo.
+
+Optiuni: `fulfilo_shop_id` (uuid-ul magazinului eMAG din Fulfilo; daca ai un singur magazin se alege singur),
+`fulfilo_order_status` (`pre-confirmed` implicit; `confirmed` porneste direct procesarea in Fulfilo), `orders_days`.

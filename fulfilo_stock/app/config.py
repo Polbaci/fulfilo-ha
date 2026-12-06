@@ -24,6 +24,9 @@ class Settings:
     emag_stock_buffer: int = 0
     emag_sku_overrides: dict = field(default_factory=dict)
     emag_zero_guard: int = 2
+    fulfilo_shop_id: str = ""
+    fulfilo_order_status: str = "pre-confirmed"
+    orders_days: int = 2
     emag_allowed_ip: str = ""
     ip_check_minutes: int = 10
     log_level: str = "info"
@@ -63,6 +66,10 @@ def load_settings() -> Settings:
             overrides[sku.strip().casefold()] = int(oid.strip())
     s.emag_sku_overrides = overrides
     s.emag_zero_guard = max(1, int(opts.get("emag_zero_guard", s.emag_zero_guard)))
+    s.fulfilo_shop_id = str(opts.get("fulfilo_shop_id") or "").strip()
+    st = str(opts.get("fulfilo_order_status") or s.fulfilo_order_status).strip()
+    s.fulfilo_order_status = st if st in ("confirmed", "pre-confirmed", "new") else "pre-confirmed"
+    s.orders_days = max(1, min(30, int(opts.get("orders_days", s.orders_days))))
     s.emag_allowed_ip = str(opts.get("emag_allowed_ip") or "").strip()
     s.ip_check_minutes = max(1, int(opts.get("ip_check_minutes", s.ip_check_minutes)))
     s.log_level = str(opts.get("log_level", s.log_level)).lower()

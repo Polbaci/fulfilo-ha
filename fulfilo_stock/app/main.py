@@ -9,6 +9,7 @@ from .config import load_settings
 from .fulfilo import FulfiloClient
 from .server import serve
 from .sinks.emag import EmagSink
+from .orders import OrderService
 from .store import Store
 from .watch import AccessWatcher
 from .sync import SyncService
@@ -24,7 +25,9 @@ def main() -> None:
 
     store = Store(os.path.join(settings.data_dir, "fulfilo.db"))
     client = FulfiloClient(settings.base_url, settings.api_token)
-    service = SyncService(client, store, settings, sinks=[EmagSink(settings, store)])
+    emag_sink = EmagSink(settings, store)
+    service = SyncService(client, store, settings, sinks=[emag_sink])
+    orders = OrderService(settings, store, emag_sink.client, client)
 
     watcher = AccessWatcher(settings, store)
     stop = threading.Event()
@@ -32,7 +35,7 @@ def main() -> None:
     thread = threading.Thread(target=service.run_forever, args=(stop,), name="scheduler", daemon=True)
     thread.start()
 
-    httpd = serve(service, store, settings, watcher)
+    httpd = serve(service, store, settings, watcher, orders)
 
     def shutdown(*_):
         log.info("Opresc...")

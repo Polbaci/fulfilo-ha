@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 import time
 import urllib.error
 import urllib.parse
@@ -148,3 +149,79 @@ class FulfiloClient:
         payload = self._request("/v1/orders", {"sort_by": "created_at", "sort_type": "DESC", "page": 1})
         items, _ = parse_page(payload, 1)
         return items
+
+    # --- scriere (v0.6.0): creare comanda
+    def profile(self) -> dict:
+        data = self._request("/v1/users/profile")
+        return data.get("data", data) if isinstance(data, dict) else {}
+
+    def create_order(self, fields: dict, files: dict | None = None) -> dict:
+        """POST /v1/orders (multipart/form-data). `fields` poate contine liste/dict-uri imbricate
+        (products -> products[0][sku]); `files` = {camp: (nume_fisier, bytes, content_type)}. Nu se reincearca
+        automat: o comanda dubla e mai rea decat un esec."""
+        boundary = "----fulfilo" + uuid.uuid4().hex
+        body = bytearray()
+
+        def part(name: str, value: str) -> None:
+            body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8"))
+
+        for name, value in flatten_form(fields):
+            part(name, value)
+        for name, (fname, data, ctype) in (files or {}).items():
+            body.extend(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{fname}"\r\n'
+                f"Content-Type: {ctype}\r\n\r\n".encode("utf-8")
+            )
+            body.extend(data)
+            body.extend(b"\r\n")
+        body.extend(f"--{boundary}--\r\n".encode("utf-8"))
+        req = urllib.request.Request(
+            self.base_url + "/v1/orders",
+            data=bytes(body),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/json",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "User-Agent": "fulfilo-ha-addon/0.6",
+            },
+        )
+        try:
+            with self._open(req, timeout=max(self.timeout, 60)) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            detail = ""
+            try:
+                detail = err.read().decode("utf-8", "replace")[:600]
+            except Exception:  # noqa: BLE001
+                pass
+            if err.code == 401:
+                raise FulfiloAuthError("Token Fulfilo invalid sau expirat (401)") from err
+            if err.code == 429:
+                raise RateLimited(60) from err
+            raise FulfiloError(f"Fulfilo a refuzat comanda (HTTP {err.code}): {detail}") from err
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+            raise FulfiloError(f"Cerere esuata la /v1/orders: {err}") from err
+        return payload.get("data", payload) if isinstance(payload, dict) else {}
+
+
+def flatten_form(fields: dict, prefix: str = "") -> list[tuple[str, str]]:
+    """{'products': [{'sku': 'A'}]} -> [('products[0][sku]', 'A')]; valorile None se omit, bool -> 1/0."""
+    out: list[tuple[str, str]] = []
+    for key, value in fields.items():
+        name = f"{prefix}[{key}]" if prefix else str(key)
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            out.extend(flatten_form(value, name))
+        elif isinstance(value, (list, tuple)):
+            for i, item in enumerate(value):
+                if isinstance(item, (dict, list, tuple)):
+                    out.extend(flatten_form({str(i): item}, name))
+                elif item is not None:
+                    out.append((f"{name}[{i}]", str(item)))
+        elif isinstance(value, bool):
+            out.append((name, "1" if value else "0"))
+        else:
+            out.append((name, str(value)))
+    return out
