@@ -155,6 +155,26 @@ class FulfiloClient:
         data = self._request("/v1/users/profile")
         return data.get("data", data) if isinstance(data, dict) else {}
 
+    def cancel_order(self, order_id) -> dict:
+        """PATCH /v1/orders/{id} {status: cancelled}. AWB-ul nu se poate adauga dupa creare (OrderUpdateRequest nu il are):
+        pentru a pune AWB pe o comanda existenta se anuleaza si se recreeaza."""
+        req = urllib.request.Request(
+            f"{self.base_url}/v1/orders/{order_id}",
+            data=json.dumps({"status": "cancelled"}).encode("utf-8"),
+            method="PATCH",
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json",
+                     "Content-Type": "application/json", "User-Agent": "fulfilo-ha-addon/0.8"},
+        )
+        try:
+            with self._open(req, timeout=self.timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode("utf-8", "replace")[:400] if hasattr(err, "read") else ""
+            raise FulfiloError(f"Fulfilo nu a anulat comanda (HTTP {err.code}): {detail}") from err
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+            raise FulfiloError(f"Cerere esuata la anularea comenzii: {err}") from err
+        return payload.get("data", payload) if isinstance(payload, dict) else {}
+
     def create_order(self, fields: dict, files: dict | None = None) -> dict:
         """POST /v1/orders (multipart/form-data). `fields` poate contine liste/dict-uri imbricate
         (products -> products[0][sku]); `files` = {camp: (nume_fisier, bytes, content_type)}. Nu se reincearca

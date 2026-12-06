@@ -75,6 +75,9 @@
 <h2>Comenzi eMAG → Fulfilo</h2>
 <div class="muted">Genereaza AWB-ul si da „procesare" in eMAG, apoi incarca aici comenzile din ultimele zile si importa-le in Fulfilo (datele clientului, produsele si AWB-ul).</div>
 <div class="bar" style="margin-top:8px"><button id="ord-load">Incarca comenzile din eMAG</button><span class="muted" id="ord-info"></span></div>
+<div class="bar" style="margin-top:8px"><b>AWB manual (generat de tine in eMAG):</b>
+  <input id="ord-awb-no" placeholder="numar AWB" style="min-width:160px"><input id="ord-awb-pdf" type="file" accept="application/pdf" style="min-width:0">
+  <span class="muted">Completeaza-le inainte de „Importa cu AWB-ul meu". In Fulfilo AWB-ul se poate da doar la creare, deci comenzile se creeaza numai cu AWB.</span></div>
 <div class="err" id="ord-err" hidden></div>
 <div class="scroll"><table id="ord-table" hidden>
   <thead><tr><th>Comanda</th><th>Data</th><th>Status eMAG</th><th>Client</th><th>Produse</th><th>AWB</th><th>Fulfilo</th><th></th></tr></thead>
@@ -214,11 +217,14 @@ async function ordLoad() {
       tr.append(el('td', o.id), el('td', o.date || ''), el('td', o.status_name + ' · ' + o.payment), el('td', o.customer + (o.city ? ', ' + o.city : '')),
         el('td', o.products.join(', ')), el('td', o.awb || '-'), el('td', state));
       const td = el('td');
+      if (o.imported) {
+        const rp = el('button', 'Inlocuieste in Fulfilo (anuleaza + recreeaza)'); rp.onclick = () => ordImport(o.id, 'manual', true); td.appendChild(rp);
+      }
       if (!o.imported) {
         const pv = el('button', 'Previzualizeaza'); pv.onclick = () => ordPreview(o.id);
         td.appendChild(pv);
         if (!o.problems.length) {
-          const im = el('button', 'Importa fara AWB'); im.style.marginLeft = '6px'; im.onclick = () => ordImport(o.id, false); td.appendChild(im);
+          const ma = el('button', 'Importa cu AWB-ul meu'); ma.onclick = () => ordImport(o.id, 'manual'); td.appendChild(ma);
           const ga = el('button', 'Genereaza AWB + importa'); ga.style.marginLeft = '6px'; ga.onclick = () => ordImport(o.id, true); td.appendChild(ga);
         }
       }
@@ -232,13 +238,19 @@ async function ordPreview(id) {
   try { const d = await ordApi('api/orders/preview?id=' + id); const p = $('ord-preview'); p.hidden = false; p.textContent = JSON.stringify(d, null, 2); }
   catch (e) { ordErr('Eroare: ' + e.message); }
 }
-async function ordImport(id, withAwb) {
-  const msg = withAwb
-    ? 'ATENTIE: se emite un AWB REAL in eMAG pentru comanda ' + id + ' (curierul va fi anuntat), apoi comanda se creeaza in Fulfilo cu AWB-ul atasat. AWB-ul nu se poate anula de aici. Continui?'
-    : 'Creez comanda ' + id + ' in Fulfilo, fara AWB (il atasezi tu). Se trimite o singura data. Continui?';
+async function ordImport(id, mode, replace) {
+  let body = null, q = 'id=' + id;
+  if (mode === 'manual') {
+    const no = $('ord-awb-no').value.trim(), f = $('ord-awb-pdf').files[0];
+    if (!no || !f) { ordErr('Completeaza numarul AWB si alege PDF-ul AWB-ului (campurile de deasupra tabelului).'); return; }
+    body = await f.arrayBuffer(); q += '&awb_number=' + encodeURIComponent(no);
+  } else if (mode === true) q += '&awb=1';
+  const msg = (replace ? 'Comanda din Fulfilo va fi ANULATA si recreata cu AWB. ' : '') +
+    (mode === true ? 'ATENTIE: se emite un AWB REAL in eMAG pentru comanda ' + id + ' (curierul va fi anuntat), apoi comanda se creeaza in Fulfilo cu AWB-ul atasat. AWB-ul nu se poate anula de aici. '
+      : mode === 'manual' ? 'Comanda ' + id + ' se creeaza in Fulfilo cu AWB-ul incarcat de tine. ' : '') + 'Continui?';
   if (!confirm(msg)) return;
   ordErr('');
-  try { const d = await ordApi('api/orders/import?id=' + id + (withAwb ? '&awb=1' : ''), 'POST'); alert('Importata in Fulfilo: ' + d.fulfilo_id); ordLoad(); }
+  try { const d = await (async () => { const r = await fetch('api/orders/import?' + q + (replace ? '&replace=1' : ''), {method: 'POST', body, headers: body ? {'Content-Type': 'application/pdf'} : {}}); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; })(); alert('In Fulfilo: ' + d.fulfilo_id); ordLoad(); }
   catch (e) { ordErr('Eroare: ' + e.message); }
 }
 $('ord-load').onclick = ordLoad;
