@@ -29,6 +29,8 @@ class Settings:
     orders_days: int = 2
     awb_weight_kg: float = 1.0
     awb_courier_account_id: int = 0
+    awb_locker_courier_account_id: int = 0
+    awb_genius_courier_account_id: int = 0
     awb_sender_address_id: str = ""
     awb_sender_name: str = ""
     awb_sender_contact: str = ""
@@ -81,6 +83,8 @@ def load_settings() -> Settings:
     s.orders_days = max(1, min(30, int(opts.get("orders_days", s.orders_days))))
     s.awb_weight_kg = max(0.1, float(opts.get("awb_weight_kg", s.awb_weight_kg)))
     s.awb_courier_account_id = int(opts.get("awb_courier_account_id") or 0)
+    s.awb_locker_courier_account_id = int(opts.get("awb_locker_courier_account_id") or 0)
+    s.awb_genius_courier_account_id = int(opts.get("awb_genius_courier_account_id") or 0)
     for key in ("awb_sender_address_id", "awb_sender_name", "awb_sender_contact", "awb_sender_phone", "awb_sender_street", "awb_sender_zipcode"):
         setattr(s, key, str(opts.get(key) or "").strip())
     s.awb_sender_locality_id = int(opts.get("awb_sender_locality_id") or 0)

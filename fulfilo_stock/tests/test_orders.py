@@ -68,6 +68,22 @@ class Mapping(unittest.TestCase):
         self.assertEqual(f2["shipping_method"], "courier")
         self.assertNotIn("locker_id", f2)
 
+    def test_locker_order_uses_locker_courier_account(self):
+        sender = {"name": "F", "contact": "A", "phone1": "0711111111", "locality_id": 1, "street": "Str 1"}
+        settings = SimpleNamespace(awb_weight_kg=1, awb_courier_account_id=302442, awb_locker_courier_account_id=139536)
+        lock = {**ORDER, "details": {"locker_id": "uuid-1"}}
+        self.assertEqual(build_awb_request(lock, settings, sender)[0]["courier_account_id"], 139536)
+        self.assertEqual(build_awb_request(ORDER, settings, sender)[0]["courier_account_id"], 302442)
+
+    def test_genius_home_delivery_uses_genius_account(self):
+        sender = {"name": "F", "contact": "A", "phone1": "0711111111", "locality_id": 1, "street": "Str 1"}
+        settings = SimpleNamespace(awb_weight_kg=1, awb_courier_account_id=302442, awb_locker_courier_account_id=139536, awb_genius_courier_account_id=299601)
+        genius = {**ORDER, "emag_club": 1}
+        self.assertEqual(build_awb_request(genius, settings, sender)[0]["courier_account_id"], 299601)
+        self.assertEqual(build_awb_request(ORDER, settings, sender)[0]["courier_account_id"], 302442)
+        lock = {**genius, "details": {"locker_id": "u"}}
+        self.assertEqual(build_awb_request(lock, settings, sender)[0]["courier_account_id"], 139536)
+
     def test_norm_phone(self):
         self.assertEqual(norm_phone("0040 712-345 678"), "+40712345678")
         self.assertEqual(norm_phone("0712 345 678"), "0712345678")
