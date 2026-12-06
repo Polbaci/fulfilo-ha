@@ -217,7 +217,10 @@ async function ordLoad() {
       if (!o.imported) {
         const pv = el('button', 'Previzualizeaza'); pv.onclick = () => ordPreview(o.id);
         td.appendChild(pv);
-        if (!o.problems.length) { const im = el('button', 'Importa'); im.style.marginLeft = '6px'; im.onclick = () => ordImport(o.id); td.appendChild(im); }
+        if (!o.problems.length) {
+          const im = el('button', 'Importa fara AWB'); im.style.marginLeft = '6px'; im.onclick = () => ordImport(o.id, false); td.appendChild(im);
+          const ga = el('button', 'Genereaza AWB + importa'); ga.style.marginLeft = '6px'; ga.onclick = () => ordImport(o.id, true); td.appendChild(ga);
+        }
       }
       tr.appendChild(td); body.appendChild(tr);
     });
@@ -229,10 +232,13 @@ async function ordPreview(id) {
   try { const d = await ordApi('api/orders/preview?id=' + id); const p = $('ord-preview'); p.hidden = false; p.textContent = JSON.stringify(d, null, 2); }
   catch (e) { ordErr('Eroare: ' + e.message); }
 }
-async function ordImport(id) {
-  if (!confirm('Creez comanda ' + id + ' in Fulfilo, cu AWB-ul din eMAG? Se trimite o singura data.')) return;
+async function ordImport(id, withAwb) {
+  const msg = withAwb
+    ? 'ATENTIE: se emite un AWB REAL in eMAG pentru comanda ' + id + ' (curierul va fi anuntat), apoi comanda se creeaza in Fulfilo cu AWB-ul atasat. AWB-ul nu se poate anula de aici. Continui?'
+    : 'Creez comanda ' + id + ' in Fulfilo, fara AWB (il atasezi tu). Se trimite o singura data. Continui?';
+  if (!confirm(msg)) return;
   ordErr('');
-  try { const d = await ordApi('api/orders/import?id=' + id, 'POST'); alert('Importata in Fulfilo: ' + d.fulfilo_id); ordLoad(); }
+  try { const d = await ordApi('api/orders/import?id=' + id + (withAwb ? '&awb=1' : ''), 'POST'); alert('Importata in Fulfilo: ' + d.fulfilo_id); ordLoad(); }
   catch (e) { ordErr('Eroare: ' + e.message); }
 }
 $('ord-load').onclick = ordLoad;

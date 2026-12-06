@@ -1,15 +1,15 @@
 import json, os, tempfile, unittest
 from types import SimpleNamespace
 from app.fulfilo import FulfiloError, flatten_form
-from app.orders import OrderService, awb_from_order, build_fulfilo_order, pick_awb
+from app.orders import OrderService, awb_from_order, build_awb_request, build_fulfilo_order, norm_phone, pick_awb
 from app.store import Store
 
 ORDER = {
-    "id": 555, "status": 2, "type": 3, "payment_mode_id": 1, "date": "2026-12-06 09:00:00", "shipping_tax": 15.0,
+    "id": 555, "status": 2, "type": 3, "payment_mode_id": 3, "date": "2026-12-06 09:00:00", "shipping_tax": 15.0,
     "details": {}, "products": [{"id": 1, "part_number": "MI-ZM-400-STC", "quantity": 2, "sale_price": 30.5, "currency": "RON", "status": 1}],
-    "customer": {"name": "Ion Popescu", "shipping_contact": "Ion Popescu", "shipping_phone": "0700", "phone_1": "0700",
+    "customer": {"name": "Ion Popescu", "shipping_contact": "Ion Popescu", "shipping_phone": "0712345678", "phone_1": "0712345678",
                  "email": "a@b.ro", "shipping_street": "Str. X 1", "shipping_city": "Timisoara", "shipping_suburb": "Timis",
-                 "shipping_country": "RO", "shipping_postal_code": "300001", "billing_name": "Ion Popescu", "legal_entity": 0},
+                 "shipping_country": "RO", "shipping_postal_code": "300001", "shipping_locality_id": "4321", "billing_name": "Ion Popescu", "legal_entity": 0},
 }
 AWB = [{"order_id": 555, "emag_id": 99, "awb_type": 1, "awb": [{"emag_id": 99, "awb_number": "AWB123"}]}]
 WITH_AWB = {**ORDER, "awbs": [{"emag_id": 99, "awb_number": "AWB123"}]}
@@ -28,7 +28,7 @@ class Mapping(unittest.TestCase):
     def test_build_order(self):
         f, problems = build_fulfilo_order(ORDER, {"number": "AWB123", "emag_id": 99}, "shop-uuid", "pre-confirmed")
         self.assertEqual(problems, [])
-        self.assertEqual(f["payment_method"], "cod")
+        self.assertEqual(f["payment_method"], "card")
         self.assertEqual(f["order_shop_id"], "555")
         self.assertEqual(f["shipping_county"], "Timis")
         self.assertEqual(f["custom_awb_number"], "AWB123")
@@ -41,6 +41,26 @@ class Mapping(unittest.TestCase):
         self.assertTrue(any("telefon" in p for p in problems))
         self.assertTrue(any("shop_id" in p for p in problems))
         self.assertTrue(any("produse" in p for p in problems))
+
+    def test_sku_comes_from_ext_part_number(self):
+        o = {**ORDER, "products": [{"part_number": "10-72612", "ext_part_number": "4260303292533", "quantity": 1, "sale_price": "49.39", "status": 1}]}
+        f, _ = build_fulfilo_order(o, None, "s", "new")
+        self.assertEqual(f["products"][0]["sku"], "4260303292533")
+
+    def test_awb_request(self):
+        sender = {"name": "Firma SRL", "contact": "Ana", "phone1": "0711111111", "locality_id": 1, "street": "Str. Test 1"}
+        settings = SimpleNamespace(awb_weight_kg=1.5, awb_courier_account_id=0)
+        item, problems = build_awb_request(ORDER, settings, sender)
+        self.assertEqual(problems, [])
+        self.assertEqual(item["receiver"]["locality_id"], 4321)
+        self.assertEqual((item["cod"], item["parcel_number"], item["weight"]), (0, 1, 1.5))
+        cod_order = {**ORDER, "payment_mode_id": 1}
+        self.assertTrue(any("ramburs" in p for p in build_awb_request(cod_order, settings, sender)[1]))
+        self.assertTrue(any("in lucru" in p for p in build_awb_request({**ORDER, "status": 1}, settings, sender)[1]))
+
+    def test_norm_phone(self):
+        self.assertEqual(norm_phone("0040 712-345 678"), "+40712345678")
+        self.assertEqual(norm_phone("0712 345 678"), "0712345678")
 
     def test_flatten_form(self):
         self.assertEqual(flatten_form({"a": 1, "n": None, "p": [{"sku": "S", "q": 2}], "b": True}),
@@ -56,6 +76,15 @@ class FakeEmag:
 
     def read_awbs(self):
         return list(self.awbs)
+
+    saved_awbs = None
+
+    def save_awb(self, item):
+        self.saved_awbs = (self.saved_awbs or []) + [item]
+        return {"results": [{"reservation_id": 7}]}
+
+    def read_awb(self, reservation_id=None, emag_id=None):
+        return [{"order_id": 555, "emag_id": 99, "awb_type": 1, "awb": [{"emag_id": 99, "awb_number": "NEW-AWB"}]}]
 
     def read_awb_pdf(self, emag_id):
         return b"%PDF-1.4 fake"
@@ -82,7 +111,9 @@ def svc(emag=None, fulfilo=None):
     st.replace_products([{"id": "1", "sku": "MI-ZM-400-STC", "name": "Miere", "barcode": "", "stock": 5, "reserved": 0, "quarantine": 0,
                           "stock_alert": 0, "position": None, "is_material": False, "not_in_warehouse": False, "sync_stock": False,
                           "shop_id": None, "updated_at": None}])
-    settings = SimpleNamespace(fulfilo_shop_id="", fulfilo_order_status="pre-confirmed", orders_days=2)
+    settings = SimpleNamespace(fulfilo_shop_id="", fulfilo_order_status="pre-confirmed", orders_days=2, awb_weight_kg=1.0,
+                               awb_courier_account_id=0, awb_sender_address_id="", awb_sender_name="Firma SRL", awb_sender_contact="Ana",
+                               awb_sender_phone="0711111111", awb_sender_locality_id=1, awb_sender_street="Str. Test 1", awb_sender_zipcode="")
     e = emag or FakeEmag()
     f = fulfilo or FakeFulfilo()
     return OrderService(settings, st, lambda: e, f), f
@@ -110,15 +141,55 @@ class Service(unittest.TestCase):
             s.import_order(555)
         self.assertEqual(f.created, [])
 
-    def test_blocked_without_awb_or_unknown_sku(self):
-        s, f = svc(emag=FakeEmag(orders=[ORDER]))
+    def test_generate_awb_and_import_with_pdf_once(self):
+        e = FakeEmag(orders=[ORDER])
+        s, f = svc(emag=e)
+        s.import_order(555, generate_awb=True)
+        fields, files = f.created[0]
+        self.assertEqual(fields["custom_awb_number"], "NEW-AWB")
+        self.assertEqual(files["custom_awb"][1][:4], b"%PDF")
+        self.assertEqual(len(e.saved_awbs), 1)
+
+    def test_awb_not_issued_twice_when_import_fails_then_retried(self):
+        e = FakeEmag(orders=[ORDER])
+        s, f = svc(emag=e)
+        orig = f.create_order
+        calls = {"n": 0}
+
+        def flaky(fields, files=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise FulfiloError("fulfilo jos")
+            return orig(fields, files)
+        f.create_order = flaky
         with self.assertRaises(FulfiloError):
-            s.import_order(555)
+            s.import_order(555, generate_awb=True)
+        s.import_order(555, generate_awb=True)
+        self.assertEqual(len(e.saved_awbs), 1)  # AWB-ul se reia, nu se emite altul
+        self.assertEqual(len(f.created), 1)
+
+    def test_cod_order_never_generates_awb(self):
+        e = FakeEmag(orders=[{**ORDER, "payment_mode_id": 1}])
+        s, f = svc(emag=e)
+        with self.assertRaises(FulfiloError):
+            s.import_order(555, generate_awb=True)
+        self.assertIsNone(e.saved_awbs)
+        self.assertEqual(f.created, [])
+
+    def test_blocked_on_unknown_sku(self):
         o2 = {**WITH_AWB, "products": [{"part_number": "NOPE", "quantity": 1, "status": 1}]}
         s2, f2 = svc(emag=FakeEmag(orders=[o2]))
         with self.assertRaises(FulfiloError):
             s2.import_order(555)
-        self.assertEqual(f.created + f2.created, [])
+        self.assertEqual(f2.created, [])
+
+    def test_import_without_awb_creates_order_without_file(self):
+        s, f = svc(emag=FakeEmag(orders=[ORDER]))
+        self.assertEqual(s.list_orders()["orders"][0]["problems"], [])
+        s.import_order(555)
+        fields, files = f.created[0]
+        self.assertIsNone(files)
+        self.assertNotIn("custom_awb_number", fields)
 
 
 if __name__ == "__main__":

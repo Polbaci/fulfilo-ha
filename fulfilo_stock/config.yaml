@@ -1,5 +1,5 @@
 name: Fulfilo Stock
-version: "0.6.1"
+version: "0.7.0"
 slug: fulfilo_stock
 description: Arata stocul din Fulfilo in Home Assistant (refresh la comanda noua, altfel zilnic)
 url: https://github.com/Polbaci/fulfilo-ha
@@ -34,6 +34,15 @@ options:
   fulfilo_shop_id: ""
   fulfilo_order_status: "pre-confirmed"
   orders_days: 2
+  awb_weight_kg: 1.0
+  awb_courier_account_id: 0
+  awb_sender_address_id: ""
+  awb_sender_name: ""
+  awb_sender_contact: ""
+  awb_sender_phone: ""
+  awb_sender_locality_id: 0
+  awb_sender_street: ""
+  awb_sender_zipcode: ""
   emag_allowed_ip: ""
   ip_check_minutes: 10
   log_level: info
@@ -59,6 +68,15 @@ schema:
   fulfilo_shop_id: str?
   fulfilo_order_status: list(confirmed|pre-confirmed|new)
   orders_days: int(1,30)
+  awb_weight_kg: float(0.1,100)
+  awb_courier_account_id: int(0,)
+  awb_sender_address_id: str?
+  awb_sender_name: str?
+  awb_sender_contact: str?
+  awb_sender_phone: str?
+  awb_sender_locality_id: int(0,)
+  awb_sender_street: str?
+  awb_sender_zipcode: str?
   emag_allowed_ip: str?
   ip_check_minutes: int(1,60)
   log_level: list(debug|info|warning|error)

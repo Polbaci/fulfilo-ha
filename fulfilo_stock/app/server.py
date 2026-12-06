@@ -93,6 +93,8 @@ def make_handler(service, store, settings, watcher=None, orders=None):
                 self._orders(lambda: orders.list_orders())
             elif path == "/api/orders/raw":
                 self._orders(lambda: orders.raw(self._order_id()))
+            elif path == "/api/awb/context":
+                self._orders(lambda: orders.context())
             elif path == "/api/orders/preview":
                 self._orders(lambda: orders.preview(self._order_id()))
             elif path == "/api/access":
@@ -105,7 +107,7 @@ def make_handler(service, store, settings, watcher=None, orders=None):
             if path == "/api/refresh":
                 self._json({"accepted": service.request_refresh()})
             elif path == "/api/orders/import":
-                self._orders(lambda: orders.import_order(self._order_id()))
+                self._orders(lambda: orders.import_order(self._order_id(), generate_awb="awb=1" in self.path))
             elif path == "/api/emag/sync":
                 sink = service.sink("emag")
                 if not sink or not sink.enabled:

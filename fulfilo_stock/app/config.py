@@ -27,6 +27,15 @@ class Settings:
     fulfilo_shop_id: str = ""
     fulfilo_order_status: str = "pre-confirmed"
     orders_days: int = 2
+    awb_weight_kg: float = 1.0
+    awb_courier_account_id: int = 0
+    awb_sender_address_id: str = ""
+    awb_sender_name: str = ""
+    awb_sender_contact: str = ""
+    awb_sender_phone: str = ""
+    awb_sender_locality_id: int = 0
+    awb_sender_street: str = ""
+    awb_sender_zipcode: str = ""
     emag_allowed_ip: str = ""
     ip_check_minutes: int = 10
     log_level: str = "info"
@@ -70,6 +79,11 @@ def load_settings() -> Settings:
     st = str(opts.get("fulfilo_order_status") or s.fulfilo_order_status).strip()
     s.fulfilo_order_status = st if st in ("confirmed", "pre-confirmed", "new") else "pre-confirmed"
     s.orders_days = max(1, min(30, int(opts.get("orders_days", s.orders_days))))
+    s.awb_weight_kg = max(0.1, float(opts.get("awb_weight_kg", s.awb_weight_kg)))
+    s.awb_courier_account_id = int(opts.get("awb_courier_account_id") or 0)
+    for key in ("awb_sender_address_id", "awb_sender_name", "awb_sender_contact", "awb_sender_phone", "awb_sender_street", "awb_sender_zipcode"):
+        setattr(s, key, str(opts.get(key) or "").strip())
+    s.awb_sender_locality_id = int(opts.get("awb_sender_locality_id") or 0)
     s.emag_allowed_ip = str(opts.get("emag_allowed_ip") or "").strip()
     s.ip_check_minutes = max(1, int(opts.get("ip_check_minutes", s.ip_check_minutes)))
     s.log_level = str(opts.get("log_level", s.log_level)).lower()

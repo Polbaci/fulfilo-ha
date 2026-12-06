@@ -170,6 +170,20 @@ class EmagClient:
                 last = EmagError(f"Cerere esuata la awb/read_pdf: {err}")
         raise last or EmagError("awb/read_pdf a esuat")
 
+    def read_addresses(self) -> list[dict]:
+        return [a for a in (self._post("/addresses/read", {"currentPage": 1, "itemsPerPage": PAGE_SIZE}).get("results") or []) if isinstance(a, dict)]
+
+    def read_courier_accounts(self) -> list[dict]:
+        return [a for a in (self._post("/courier_accounts/read", {}).get("results") or []) if isinstance(a, dict)]
+
+    def save_awb(self, item: dict) -> dict:
+        """Emite un AWB real (curier + client implicati). Nu se reincearca automat la esec de retea."""
+        return self._post("/awb/save", {"data": [item]})
+
+    def read_awb(self, reservation_id=None, emag_id=None) -> list[dict]:
+        body = {"reservation_id": int(reservation_id)} if reservation_id else {"emag_id": int(emag_id)}
+        return [a for a in (self._post("/awb/read", body).get("results") or []) if isinstance(a, dict)]
+
     def probe(self) -> None:
         """Cerere minima (o oferta) ca sa verificam accesul: ridica EmagAuthError daca IP-ul/credentialele sunt refuzate."""
         self._post("/product_offer/read", {"currentPage": 1, "itemsPerPage": 1})
