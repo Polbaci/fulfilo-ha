@@ -111,9 +111,15 @@ class FakeFulfilo:
     def _request(self, path, params=None):
         return {"data": self.existing}
 
+    cancelled = None
+
+    def cancel_order(self, order_id):
+        self.cancelled = (self.cancelled or []) + [order_id]
+        return {}
+
     def create_order(self, fields, files=None):
         self.created.append((fields, files))
-        return {"id": "F-1"}
+        return {"id": "F-%d" % len(self.created)}
 
 
 def svc(emag=None, fulfilo=None):
@@ -178,6 +184,45 @@ class Service(unittest.TestCase):
         self.assertEqual(len(e.saved_awbs), 1)  # AWB-ul se reia, nu se emite altul
         self.assertEqual(len(f.created), 1)
 
+    def test_manual_awb_number_and_pdf(self):
+        s, f = svc(emag=FakeEmag(orders=[ORDER]))
+        s.import_order(555, awb_number="MY-AWB", awb_pdf=b"%PDF-1.4 mine")
+        fields, files = f.created[0]
+        self.assertEqual(fields["custom_awb_number"], "MY-AWB")
+        self.assertEqual(files["custom_awb"][1], b"%PDF-1.4 mine")
+        self.assertEqual(files["custom_awb"][0], "AWB-MY-AWB.pdf")
+
+    def test_manual_awb_must_be_pdf(self):
+        s, f = svc(emag=FakeEmag(orders=[ORDER]))
+        with self.assertRaises(FulfiloError):
+            s.import_order(555, awb_number="X", awb_pdf=b"not a pdf")
+        self.assertEqual(f.created, [])
+
+    def test_replace_without_awb_does_not_cancel_old_order(self):
+        s, f = svc(emag=FakeEmag(orders=[ORDER]))
+        s.import_order(555, awb_number="OLD", awb_pdf=b"%PDF-old")
+        f.existing = [{"id": "F-1", "order_shop_id": "555", "status": "new"}]
+        with self.assertRaises(FulfiloError):
+            s.import_order(555, replace=True)
+        self.assertIsNone(f.cancelled)
+
+    def test_replace_cancels_old_and_recreates_with_awb(self):
+        s, f = svc(emag=FakeEmag(orders=[ORDER]))
+        s.import_order(555, awb_number="OLD", awb_pdf=b"%PDF-old")
+        f.existing = [{"id": "F-1", "order_shop_id": "555", "status": "new"}]
+        with self.assertRaises(FulfiloError):     # fara replace: refuzat
+            s.import_order(555, awb_number="A", awb_pdf=b"%PDF-x")
+        res = s.import_order(555, awb_number="A", awb_pdf=b"%PDF-x", replace=True)
+        self.assertEqual(f.cancelled, ["F-1"])
+        self.assertEqual(len(f.created), 2)
+        self.assertTrue(res["replaced"])
+        self.assertEqual(f.created[1][0]["custom_awb_number"], "A")
+
+    def test_cancelled_existing_does_not_block(self):
+        s, f = svc(emag=FakeEmag(orders=[ORDER]), fulfilo=FakeFulfilo(existing=[{"id": "F-0", "order_shop_id": "555", "status": "cancelled"}]))
+        s.import_order(555, awb_number="A", awb_pdf=b"%PDF-x")
+        self.assertEqual(len(f.created), 1)
+
     def test_cod_order_never_generates_awb(self):
         e = FakeEmag(orders=[{**ORDER, "payment_mode_id": 1}])
         s, f = svc(emag=e)
@@ -193,13 +238,12 @@ class Service(unittest.TestCase):
             s2.import_order(555)
         self.assertEqual(f2.created, [])
 
-    def test_import_without_awb_creates_order_without_file(self):
+    def test_import_without_awb_is_refused(self):
         s, f = svc(emag=FakeEmag(orders=[ORDER]))
         self.assertEqual(s.list_orders()["orders"][0]["problems"], [])
-        s.import_order(555)
-        fields, files = f.created[0]
-        self.assertIsNone(files)
-        self.assertNotIn("custom_awb_number", fields)
+        with self.assertRaises(FulfiloError):
+            s.import_order(555)
+        self.assertEqual(f.created, [])
 
 
 if __name__ == "__main__":

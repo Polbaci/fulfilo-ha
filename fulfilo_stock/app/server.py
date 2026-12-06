@@ -107,7 +107,13 @@ def make_handler(service, store, settings, watcher=None, orders=None):
             if path == "/api/refresh":
                 self._json({"accepted": service.request_refresh()})
             elif path == "/api/orders/import":
-                self._orders(lambda: orders.import_order(self._order_id(), generate_awb="awb=1" in self.path))
+                q = parse_qs(urlparse(self.path).query)
+                length = int(self.headers.get("Content-Length") or 0)
+                pdf = self.rfile.read(length) if 0 < length <= 11 * 1024 * 1024 else None
+                number = (q.get("awb_number", [""])[0] or "").strip()[:255]
+                self._orders(lambda: orders.import_order(
+                    self._order_id(), generate_awb="awb=1" in self.path, awb_number=number, awb_pdf=pdf,
+                    replace="replace=1" in self.path))
             elif path == "/api/emag/sync":
                 sink = service.sink("emag")
                 if not sink or not sink.enabled:

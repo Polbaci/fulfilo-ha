@@ -377,32 +377,59 @@ class OrderService:
                 "awb_request_if_generated": awb_request, "awb_problems": awb_problems,
                 "note": "Comanda se creeaza FARA AWB (AWB-ul il atasezi tu manual in Fulfilo); daca eMAG ar da AWB-ul in comanda, se trimite si el. Totalul nu se trimite: verifica-l in Fulfilo."}
 
-    def import_order(self, order_id: int, generate_awb: bool = False) -> dict:
+    def import_order(self, order_id: int, generate_awb: bool = False, awb_number: str = "", awb_pdf: bytes | None = None,
+                     replace: bool = False) -> dict:
         if not self._lock.acquire(blocking=False):
             raise FulfiloError("alt import este in curs")
         try:
-            if str(order_id) in self._imported():
-                raise FulfiloError(f"comanda {order_id} a fost deja importata in Fulfilo")
-            existing = self._exists_in_fulfilo(order_id)
-            if existing:
-                self._mark(order_id, existing)
-                raise FulfiloError(f"comanda {order_id} exista deja in Fulfilo ({existing})")
+            if awb_pdf is not None and not awb_pdf.startswith(b"%PDF"):
+                raise FulfiloError("fisierul AWB nu este un PDF")
+            if awb_pdf is not None and len(awb_pdf) > 10 * 1024 * 1024:
+                raise FulfiloError("fisierul AWB depaseste 10 MB (limita Fulfilo)")
             client, fields, awb, problems = self._prepare(order_id)
             if problems:
                 raise FulfiloError("; ".join(problems))
-            if generate_awb or str(order_id) in self._awbs():
+            has_awb = awb_pdf is not None or generate_awb or str(order_id) in self._awbs() or bool(awb and awb.get("emag_id"))
+            if not has_awb:
+                # AWB-ul se poate da in Fulfilo doar la creare, deci nu mai cream comenzi fara el
+                raise FulfiloError("comanda se creeaza in Fulfilo doar cu AWB: incarca PDF-ul AWB-ului sau alege Genereaza AWB")
+            existing = self._exists_in_fulfilo(order_id)
+            known = self._imported().get(str(order_id))
+            if replace:
+                target = (existing or {}).get("id") or (known or {}).get("fulfilo_id")
+                if target and target != "?" and (existing or {}).get("status") != "cancelled":
+                    self.fulfilo.cancel_order(target)
+                    log.info("Comanda Fulfilo %s anulata pentru recreare (eMAG %s)", target, order_id)
+                data = self._imported()
+                data.pop(str(order_id), None)
+                self.store.set_meta("orders_imported", json.dumps(data))
+            else:
+                if known:
+                    raise FulfiloError(f"comanda {order_id} a fost deja importata in Fulfilo")
+                if existing and existing.get("status") != "cancelled":
+                    self._mark(order_id, existing.get("id") or "?")
+                    raise FulfiloError(f"comanda {order_id} exista deja in Fulfilo ({existing.get('id')})")
+            files = None
+            if awb_pdf is not None or awb_number:  # AWB dat de utilizator (generat manual in eMAG)
+                if awb_number:
+                    fields["custom_awb_number"] = awb_number
+                if awb_pdf is not None:
+                    files = {"custom_awb": (f"AWB-{awb_number or order_id}.pdf", awb_pdf, "application/pdf")}
+            elif generate_awb or str(order_id) in self._awbs():
                 order = client.read_orders(order_id=order_id)[0]
                 awb = self.ensure_awb(order, client)
                 fields["custom_awb_number"] = awb["number"]
-            files = None
-            if awb and awb.get("emag_id"):  # doar daca eMAG ofera AWB-ul prin API
-                pdf = client.read_awb_pdf(awb["emag_id"])
-                files = {"custom_awb": (f"AWB-{awb.get('number') or order_id}.pdf", pdf, "application/pdf")}
+                if awb.get("emag_id"):
+                    files = {"custom_awb": (f"AWB-{awb.get('number') or order_id}.pdf", client.read_awb_pdf(awb["emag_id"]), "application/pdf")}
+            elif awb and awb.get("emag_id"):  # AWB oferit chiar de eMAG in datele comenzii
+                files = {"custom_awb": (f"AWB-{awb.get('number') or order_id}.pdf", client.read_awb_pdf(awb["emag_id"]), "application/pdf")}
+                if awb.get("number"):
+                    fields["custom_awb_number"] = awb["number"]
             created = self.fulfilo.create_order(fields, files)
             fid = created.get("id") if isinstance(created, dict) else None
             self._mark(order_id, fid or "?")
             log.info("Comanda eMAG %s importata in Fulfilo (%s)", order_id, fid)
-            return {"order_id": order_id, "fulfilo_id": fid}
+            return {"order_id": order_id, "fulfilo_id": fid, "replaced": replace}
         finally:
             self._lock.release()
 
@@ -412,7 +439,10 @@ class OrderService:
         except FulfiloError as err:
             raise FulfiloError(f"nu pot verifica duplicatele in Fulfilo: {err}") from err
         items = payload.get("data") if isinstance(payload, dict) else payload
+        found = None
         for it in items or []:
             if isinstance(it, dict) and str(it.get("order_shop_id") or "") == str(order_id):
-                return it.get("id") or "?"
-        return None
+                live = it if it.get("status") != "cancelled" else None
+                if live or not found:
+                    found = {"id": it.get("id") or "?", "status": it.get("status")}
+        return found

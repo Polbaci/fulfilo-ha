@@ -132,3 +132,9 @@ singura data per comanda (se memoreaza inainte de import; daca importul esueaza,
 Doar pentru comenzi „in lucru" si **fara ramburs** (suma de incasat nu se calculeaza automat); colet: 1, greutate `awb_weight_kg`.
 Expeditorul se configureaza cu `awb_sender_*` (adresele tale eMAG: `/api/awb/context`); `awb_courier_account_id` optional
 (contul de curier, tot din `/api/awb/context`). Previzualizarea arata cererea de AWB fara sa o trimita.
+
+## AWB si crearea comenzii in Fulfilo (v0.8.0)
+In Fulfilo, AWB-ul (fisier + numar) se poate da **doar la crearea comenzii**: `PATCH /v1/orders/{id}` nu are campuri de AWB.
+Comenzile se creeaza **numai cu AWB** (optiunea fara AWB a fost scoasa, si din interfata si din server). Pagina add-on-ului ofera doua variante la import: **cu AWB-ul tau** (numar + PDF generate manual in eMAG, completate
+deasupra tabelului) sau **Genereaza AWB + importa** (AWB emis prin API). Pentru o comanda deja creata fara AWB:
+**Inlocuieste in Fulfilo** o anuleaza (`status: cancelled`) si o recreeaza cu AWB-ul ales.
