@@ -104,6 +104,10 @@ def build_fulfilo_order(order: dict, awb: dict | None, shop_id: str, status: str
     if not shop_id:
         problems.append("shop_id Fulfilo necunoscut")
     locker = _s(details.get("locker_id"))
+    # Fulfilo cere locker_id numeric daca shipping_method=locker; eMAG da id-ul punctului curierului in
+    # courier_external_office_id. Fara id numeric, livram ca „courier" (locker-ul ramane in note si pe AWB).
+    office = _s(details.get("courier_external_office_id"))
+    locker_id = int(office) if locker and office.isdigit() else None
     legal = bool(c.get("legal_entity"))
     fields = {
         "shop_id": shop_id,
@@ -131,7 +135,8 @@ def build_fulfilo_order(order: dict, awb: dict | None, shop_id: str, status: str
         "billing_county": _s(c.get("billing_suburb")) or None,
         "billing_country": _s(c.get("billing_country")) or None,
         "payment_method": "cod" if order.get("payment_mode_id") == 1 else "card",
-        "shipping_method": "locker" if locker else "courier",
+        "shipping_method": "locker" if locker_id else "courier",
+        "locker_id": locker_id,
         "shipping_cost": order.get("shipping_tax"),
         "currency": next((p.get("currency") for p in order.get("products") or [] if isinstance(p, dict) and p.get("currency")), None),
         "tags": "emag",

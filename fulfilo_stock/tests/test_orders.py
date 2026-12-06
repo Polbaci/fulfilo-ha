@@ -58,6 +58,16 @@ class Mapping(unittest.TestCase):
         self.assertTrue(any("ramburs" in p for p in build_awb_request(cod_order, settings, sender)[1]))
         self.assertTrue(any("in lucru" in p for p in build_awb_request({**ORDER, "status": 1}, settings, sender)[1]))
 
+    def test_locker_needs_numeric_id(self):
+        o = {**ORDER, "details": {"locker_id": "uuid-1", "locker_name": "easybox X", "courier_external_office_id": "8699"}}
+        f, _ = build_fulfilo_order(o, None, "s", "new")
+        self.assertEqual((f["shipping_method"], f["locker_id"]), ("locker", 8699))
+        self.assertIn("easybox X", f["customer_notes"])
+        o2 = {**ORDER, "details": {"locker_id": "uuid-1", "locker_name": "easybox X"}}
+        f2, _ = build_fulfilo_order(o2, None, "s", "new")
+        self.assertEqual(f2["shipping_method"], "courier")
+        self.assertNotIn("locker_id", f2)
+
     def test_norm_phone(self):
         self.assertEqual(norm_phone("0040 712-345 678"), "+40712345678")
         self.assertEqual(norm_phone("0712 345 678"), "0712345678")
