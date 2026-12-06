@@ -1,5 +1,5 @@
 name: Fulfilo Stock
-version: "0.6.0"
+version: "0.6.1"
 slug: fulfilo_stock
 description: Arata stocul din Fulfilo in Home Assistant (refresh la comanda noua, altfel zilnic)
 url: https://github.com/Polbaci/fulfilo-ha

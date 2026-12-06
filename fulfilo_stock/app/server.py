@@ -91,6 +91,8 @@ def make_handler(service, store, settings, watcher=None, orders=None):
                 self._json(sink.status() if sink else {"enabled": False, "configured": False})
             elif path == "/api/orders":
                 self._orders(lambda: orders.list_orders())
+            elif path == "/api/orders/raw":
+                self._orders(lambda: orders.raw(self._order_id()))
             elif path == "/api/orders/preview":
                 self._orders(lambda: orders.preview(self._order_id()))
             elif path == "/api/access":

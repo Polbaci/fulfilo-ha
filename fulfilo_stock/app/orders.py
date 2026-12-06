@@ -57,6 +57,24 @@ def pick_awb(order_id: int, awbs: list[dict]) -> dict | None:
     return None
 
 
+def awb_from_order(order: dict) -> dict | None:
+    """AWB-ul daca raspunsul eMAG al comenzii il contine (chei `awb`/`awbs`/`awb_number`); altfel None.
+    eMAG nu permite listarea AWB-urilor: /awb/read cere obligatoriu emag_id sau reservation_id."""
+    cands = []
+    for key in ("awbs", "awb"):
+        v = order.get(key)
+        cands.extend(v if isinstance(v, list) else [v] if isinstance(v, dict) else [])
+    if order.get("awb_number") or order.get("awb_emag_id"):
+        cands.append({"awb_number": order.get("awb_number"), "emag_id": order.get("awb_emag_id")})
+    for a in cands:
+        if isinstance(a, dict):
+            number = _s(a.get("awb_number") or a.get("awb_barcode") or a.get("number"))
+            emag_id = a.get("emag_id") or a.get("id")
+            if number or emag_id:
+                return {"number": number, "emag_id": emag_id}
+    return None
+
+
 def build_fulfilo_order(order: dict, awb: dict | None, shop_id: str, status: str) -> tuple[dict, list[str]]:
     """Campurile POST /v1/orders pentru o comanda eMAG + lista de probleme care blocheaza importul."""
     problems: list[str] = []
@@ -171,7 +189,6 @@ class OrderService:
         since = (_bucharest_now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
         client = self._emag()
         orders = client.read_orders(created_after=since)
-        awbs = client.read_awbs()
         shop, shops = self.shop_id()
         imported = self._imported()
         skus = self._skus()
@@ -179,12 +196,12 @@ class OrderService:
         for o in orders:
             if o.get("type") not in (None, 3):  # doar comenzile livrate de noi (nu Fulfilled by eMAG)
                 continue
-            awb = pick_awb(o.get("id"), awbs)
+            awb = awb_from_order(o)
             fields, problems = build_fulfilo_order(o, awb, shop, self.settings.fulfilo_order_status)
             if o.get("status") == 0:
                 problems.append("comanda anulata")
             if not awb:
-                problems.append("nu are AWB generat prin API in eMAG")
+                problems.append("AWB-ul nu apare in datele comenzii eMAG")
             for p in fields.get("products", []):
                 if p["sku"].casefold() not in skus:
                     problems.append(f"SKU {p['sku']} nu exista in Fulfilo")
@@ -212,13 +229,13 @@ class OrderService:
         order = next((o for o in found if o.get("id") == order_id), None)
         if order is None:
             raise EmagError(f"comanda {order_id} nu a fost gasita in eMAG")
-        awb = pick_awb(order_id, client.read_awbs())
+        awb = awb_from_order(order)
         shop, _ = self.shop_id()
         fields, problems = build_fulfilo_order(order, awb, shop, self.settings.fulfilo_order_status)
         if order.get("status") == 0:
             problems.append("comanda anulata")
         if not awb:
-            problems.append("nu are AWB generat prin API in eMAG")
+            problems.append("AWB-ul nu apare in datele comenzii eMAG")
         elif not awb.get("emag_id"):
             problems.append("AWB fara emag_id: nu pot descarca PDF-ul")
         skus = self._skus()
@@ -226,6 +243,14 @@ class OrderService:
             if p["sku"].casefold() not in skus:
                 problems.append(f"SKU {p['sku']} nu exista in Fulfilo")
         return client, fields, awb, problems
+
+    def raw(self, order_id: int) -> dict:
+        """Comanda exact cum o intoarce eMAG (pentru diagnostic: vezi unde apare AWB-ul)."""
+        found = self._emag().read_orders(order_id=order_id)
+        order = next((o for o in found if o.get("id") == order_id), None)
+        if order is None:
+            raise EmagError(f"comanda {order_id} nu a fost gasita in eMAG")
+        return order
 
     def preview(self, order_id: int) -> dict:
         _, fields, awb, problems = self._prepare(order_id)
