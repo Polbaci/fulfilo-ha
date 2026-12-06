@@ -1,7 +1,7 @@
 import json, os, tempfile, unittest
 from types import SimpleNamespace
 from app.fulfilo import FulfiloError, flatten_form
-from app.orders import OrderService, build_fulfilo_order, pick_awb
+from app.orders import OrderService, awb_from_order, build_fulfilo_order, pick_awb
 from app.store import Store
 
 ORDER = {
@@ -12,6 +12,7 @@ ORDER = {
                  "shipping_country": "RO", "shipping_postal_code": "300001", "billing_name": "Ion Popescu", "legal_entity": 0},
 }
 AWB = [{"order_id": 555, "emag_id": 99, "awb_type": 1, "awb": [{"emag_id": 99, "awb_number": "AWB123"}]}]
+WITH_AWB = {**ORDER, "awbs": [{"emag_id": 99, "awb_number": "AWB123"}]}
 
 
 class Mapping(unittest.TestCase):
@@ -19,6 +20,10 @@ class Mapping(unittest.TestCase):
         self.assertEqual(pick_awb(555, AWB), {"number": "AWB123", "emag_id": 99})
         self.assertIsNone(pick_awb(1, AWB))
         self.assertIsNone(pick_awb(555, [{"order_id": 555, "awb_type": 2, "awb": [{"awb_number": "X"}]}]))
+
+    def test_awb_from_order(self):
+        self.assertEqual(awb_from_order(WITH_AWB), {"number": "AWB123", "emag_id": 99})
+        self.assertIsNone(awb_from_order(ORDER))
 
     def test_build_order(self):
         f, problems = build_fulfilo_order(ORDER, {"number": "AWB123", "emag_id": 99}, "shop-uuid", "pre-confirmed")
@@ -44,7 +49,7 @@ class Mapping(unittest.TestCase):
 
 class FakeEmag:
     def __init__(self, orders=None, awbs=None):
-        self.orders, self.awbs = orders if orders is not None else [ORDER], awbs if awbs is not None else AWB
+        self.orders, self.awbs = orders if orders is not None else [WITH_AWB], awbs if awbs is not None else AWB
 
     def read_orders(self, **kw):
         return list(self.orders)
@@ -106,10 +111,10 @@ class Service(unittest.TestCase):
         self.assertEqual(f.created, [])
 
     def test_blocked_without_awb_or_unknown_sku(self):
-        s, f = svc(emag=FakeEmag(awbs=[]))
+        s, f = svc(emag=FakeEmag(orders=[ORDER]))
         with self.assertRaises(FulfiloError):
             s.import_order(555)
-        o2 = {**ORDER, "products": [{"part_number": "NOPE", "quantity": 1, "status": 1}]}
+        o2 = {**WITH_AWB, "products": [{"part_number": "NOPE", "quantity": 1, "status": 1}]}
         s2, f2 = svc(emag=FakeEmag(orders=[o2]))
         with self.assertRaises(FulfiloError):
             s2.import_order(555)
