@@ -23,6 +23,7 @@ class Settings:
     emag_warehouse_id: int = 1
     emag_stock_buffer: int = 0
     emag_sku_overrides: dict = field(default_factory=dict)
+    emag_zero_guard: int = 2
     emag_allowed_ip: str = ""
     ip_check_minutes: int = 10
     log_level: str = "info"
@@ -61,6 +62,7 @@ def load_settings() -> Settings:
         if sku.strip() and oid.strip().isdigit():
             overrides[sku.strip().casefold()] = int(oid.strip())
     s.emag_sku_overrides = overrides
+    s.emag_zero_guard = max(1, int(opts.get("emag_zero_guard", s.emag_zero_guard)))
     s.emag_allowed_ip = str(opts.get("emag_allowed_ip") or "").strip()
     s.ip_check_minutes = max(1, int(opts.get("ip_check_minutes", s.ip_check_minutes)))
     s.log_level = str(opts.get("log_level", s.log_level)).lower()
