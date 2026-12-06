@@ -53,6 +53,7 @@
 
 <h2>Sincronizare eMAG <span class="pill" id="emag-mode"></span></h2>
 <div class="muted" id="emag-status"></div>
+<div id="emag-blocked" class="err" style="margin:6px 0" hidden></div>
 <div class="bar" id="emag-bar" hidden>
   <button id="emag-sync">Sincronizeaza tot cu eMAG</button>
 </div>
@@ -75,8 +76,9 @@
 const COLS = [
   ['sku','SKU',false], ['name','Produs',false], ['available','Disponibil',true],
   ['stock','Stoc',true], ['reserved','Rezervat',true], ['quarantine','Carantina',true],
-  ['stock_alert','Alerta',true], ['position','Pozitie',false]
+  ['stock_alert','Alerta',true], ['position','Pozitie',false], ['emag','eMAG',false]
 ];
+const EMAG = {synced:'✓ sincronizat', pending:'… de trimis', blocked:'⛔ blocat (zero)', ended:'oferta oprita', unmatched:'✗ fara pereche'};
 const REASONS = {startup:'pornire', new_order:'comanda noua', daily:'zilnic', manual:'manual'};
 let data = null, sortKey = 'name', sortDir = 1, query = '';
 
@@ -125,7 +127,7 @@ function render() {
   const body = $('rows'); body.replaceChildren();
   rows.forEach(p => {
     const tr = el('tr', undefined, p.out_of_stock ? 'out' : p.low_stock ? 'low' : '');
-    COLS.forEach(([key, , num]) => tr.appendChild(el('td', p[key] ?? '', num ? 'n' : '')));
+    COLS.forEach(([key, , num]) => tr.appendChild(el('td', key === 'emag' ? (EMAG[p.emag] || '') : (p[key] ?? ''), num ? 'n' : '')));
     body.appendChild(tr);
   });
 }
@@ -157,6 +159,9 @@ async function loadEmag() {
     tr.append(el('td', c.sku), el('td', c.name), el('td', c.from ?? '?', 'n'), el('td', c.to, 'n'));
     body.appendChild(tr);
   });
+  const bz = e.blocked_zero || [];
+  const bb = $('emag-blocked'); bb.hidden = !bz.length;
+  bb.textContent = bz.length ? 'PROTECTIE LA ZERO: ' + bz.length + ' produse ar fi trecut pe 0 si NU s-au trimis: ' + bz.map(c => c.sku + ' (' + (c.from ?? '?') + '→0)').join(', ') + '. Daca e corect, apasa „Sincronizeaza tot cu eMAG" si confirma.' : '';
   const um = e.unmatched || [];
   $('emag-unmatched').textContent = um.length ? 'Fara pereche in eMAG (ignorate): ' + um.join(', ') : '';
   const uo = e.unmatched_offers || [];
@@ -167,8 +172,10 @@ async function loadEmag() {
 $('emag-sync').onclick = async () => {
   const b = $('emag-sync');
   if (!confirm('Se compara toate SKU-urile cu stocul real din eMAG si se trimit diferentele. Continui?')) return;
+  const bz = ((await (await fetch('api/emag')).json()).blocked_zero || []);
+  const force = bz.length && confirm('Atentie: ' + bz.length + ' produse vor fi puse pe 0 in eMAG. Le trimit si pe acestea?');
   b.disabled = true;
-  try { await fetch('api/emag/sync', {method: 'POST'}); } finally { b.disabled = false; loadEmag(); }
+  try { await fetch('api/emag/sync' + (force ? '?force=1' : ''), {method: 'POST'}); } finally { b.disabled = false; loadEmag(); }
 };
 async function loadAccess() {
   let a; try { a = await (await fetch('api/access')).json(); } catch (e) { return; }

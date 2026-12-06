@@ -25,6 +25,7 @@ def _compact(p: dict) -> dict:
         "reserved": p["reserved"],
         "low": p["low_stock"],
         "out": p["out_of_stock"],
+        "emag": p.get("emag"),
     }
 
 

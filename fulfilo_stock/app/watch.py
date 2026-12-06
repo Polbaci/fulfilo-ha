@@ -113,7 +113,22 @@ class AccessWatcher:
             "state": state["ip"] or "unknown",
             "attributes": {"friendly_name": "IP public (Fulfilo Stock)", "icon": "mdi:ip-network"},
         }
-        for entity, body in (("binary_sensor.fulfilo_emag_problem", problem), ("sensor.fulfilo_public_ip", ip)):
+        blocked = self._blocked_zero()
+        zero = {
+            "state": "on" if blocked else "off",
+            "attributes": {
+                "friendly_name": "eMAG: protectie la zero activa",
+                "device_class": "problem",
+                "icon": "mdi:shield-alert" if blocked else "mdi:shield-check",
+                "blocked_count": len(blocked),
+                "blocked": [f"{b.get('sku')} ({b.get('from')} -> 0)" for b in blocked][:30],
+            },
+        }
+        for entity, body in (
+            ("binary_sensor.fulfilo_emag_problem", problem),
+            ("sensor.fulfilo_public_ip", ip),
+            ("binary_sensor.fulfilo_emag_zero_guard", zero),
+        ):
             req = urllib.request.Request(
                 SUPERVISOR_STATES + entity,
                 data=json.dumps(body).encode("utf-8"),
@@ -121,6 +136,13 @@ class AccessWatcher:
                 headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
             )
             self._opener(req, timeout=10).read()
+
+    def _blocked_zero(self) -> list:
+        raw = self.store.get_meta("emag_state")
+        try:
+            return (json.loads(raw) if raw else {}).get("blocked_zero") or []
+        except ValueError:
+            return []
 
     # --- bucla
     def run_forever(self, stop: threading.Event) -> None:

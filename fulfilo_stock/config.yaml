@@ -1,5 +1,5 @@
 name: Fulfilo Stock
-version: "0.4.0"
+version: "0.5.1"
 slug: fulfilo_stock
 description: Arata stocul din Fulfilo in Home Assistant (refresh la comanda noua, altfel zilnic)
 url: https://github.com/Polbaci/fulfilo-ha
@@ -30,6 +30,7 @@ options:
   emag_warehouse_id: 1
   emag_stock_buffer: 0
   emag_sku_overrides: []
+  emag_zero_guard: 2
   emag_allowed_ip: ""
   ip_check_minutes: 10
   log_level: info
@@ -51,6 +52,7 @@ schema:
   emag_stock_buffer: int(0,1000)
   emag_sku_overrides:
     - str
+  emag_zero_guard: int(1,1000)
   emag_allowed_ip: str?
   ip_check_minutes: int(1,60)
   log_level: list(debug|info|warning|error)

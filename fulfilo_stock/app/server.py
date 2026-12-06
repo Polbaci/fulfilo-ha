@@ -54,6 +54,10 @@ def make_handler(service, store, settings, watcher=None):
                     hide_out_of_stock=settings.hide_out_of_stock,
                 )
                 status = service.status()
+                sink = service.sink("emag")
+                if sink and sink.enabled:
+                    st = sink.status().get("sku_status") or {}
+                    view = [{**p, "emag": st.get(p["sku"])} for p in view]
                 self._json(
                     {
                         "updated_at": status["last_stock_sync"],
@@ -81,6 +85,8 @@ def make_handler(service, store, settings, watcher=None):
                 if not sink or not sink.enabled:
                     self._json({"error": "sincronizarea eMAG este dezactivata sau neconfigurata"}, 400)
                 else:
+                    if "force=1" in self.path:
+                        sink.allow_zero_once()
                     sink.reset_cache()  # reconciliaza toate SKU-urile cu stocul real din eMAG
                     service.push_sinks()
                     self._json(sink.status())

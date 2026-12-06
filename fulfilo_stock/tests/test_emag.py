@@ -15,7 +15,7 @@ def settings(**kw):
     base = dict(
         emag_enabled=True, emag_dry_run=False, emag_username="u", emag_password="p",
         emag_warehouse_id=1, emag_stock_buffer=0, emag_sku_overrides={},
-        subtract_reserved=True, exclude_skus=[], full_refresh_hours=24, order_poll_seconds=120,
+        emag_zero_guard=2, subtract_reserved=True, exclude_skus=[], full_refresh_hours=24, order_poll_seconds=120,
     )
     base.update(kw)
     return SimpleNamespace(**base)
@@ -158,6 +158,52 @@ class ChangeDetection(unittest.TestCase):
         sink.reset_cache()
         sink.push([product("A", 4)])
         self.assertEqual(client.saved[0][0]["stock"][0]["value"], 4)
+
+
+class ZeroGuard(unittest.TestCase):
+    def _many(self):
+        offers = [offer(i, f"S{i}", stock=5) for i in range(1, 5)]
+        sink, client, st = make(offers)
+        return sink, client, st
+
+    def test_mass_zero_is_blocked_but_other_changes_go_through(self):
+        sink, client, st = self._many()
+        sink.push([product("S1", 0), product("S2", 0), product("S3", 0), product("S4", 9)])
+        state = sink.status()
+        self.assertEqual(sorted(c["sku"] for c in state["blocked_zero"]), ["S1", "S2", "S3"])
+        sent = [i["id"] for req in client.saved for i in req]
+        self.assertEqual(sent, [4])
+
+    def test_sku_status(self):
+        sink, client, _ = make([offer(1, "A", stock=5), offer(2, "B", stock=5)])
+        sink.push([product("A", 5), product("B", 7), product("C", 1)])
+        self.assertEqual(sink.status()["sku_status"], {"A": "synced", "B": "synced", "C": "unmatched"})
+
+    def test_sku_status_dry_run_is_pending(self):
+        sink, client, _ = make([offer(1, "A", stock=5)], emag_dry_run=True)
+        sink.push([product("A", 7)])
+        self.assertEqual(sink.status()["sku_status"], {"A": "pending"})
+
+    def test_few_zeros_are_allowed(self):
+        sink, client, _ = self._many()
+        sink.push([product("S1", 0), product("S2", 0), product("S3", 5), product("S4", 5)])
+        self.assertEqual(sink.status()["blocked_zero"], [])
+        self.assertEqual(sorted(i["id"] for req in client.saved for i in req), [1, 2])
+
+    def test_force_sends_zeros_once(self):
+        sink, client, _ = self._many()
+        prods = [product("S1", 0), product("S2", 0), product("S3", 0), product("S4", 5)]
+        sink.push(prods)
+        sink.allow_zero_once()
+        sink.reset_cache()
+        sink.push(prods)
+        self.assertEqual(sink.status()["blocked_zero"], [])
+        self.assertEqual(sorted(i["id"] for req in client.saved for i in req), [1, 2, 3])
+        sink.reset_cache()
+        sink.push([product("S1", 5), product("S2", 5), product("S3", 5), product("S4", 0)])
+        sink.reset_cache()
+        sink.push(prods)  # fara force: iar blocat
+        self.assertEqual(len(sink.status()["blocked_zero"]), 3)
 
 
 class DryRunAndFailures(unittest.TestCase):

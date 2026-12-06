@@ -11,6 +11,9 @@ Cum functioneaza
   inca o valoare trimisa pentru SKU, se compara cu stocul citit din eMAG. Astfel o comanda primita pe eMAG
   (care scade stocul acolo) nu este suprascrisa cu un stoc Fulfilo inca neactualizat.
 - `emag_dry_run` (implicit true): doar calculeaza si arata planul, nu scrie nimic in eMAG.
+- Protectie la zero: daca mai mult de `emag_zero_guard` produse ar trece deodata pe 0 din stoc pozitiv, zerourile
+  nu se trimit (se raporteaza in `blocked_zero` si alerta); restul modificarilor se trimit normal. Butonul
+  „Sincronizeaza tot" (cu confirmare) le poate trimite totusi.
 - Esec (retea, 429, eroare eMAG): starea retine eroarea si se reincearca la ~10 minute.
 """
 from __future__ import annotations
@@ -58,6 +61,7 @@ class EmagSink(StockSink):
         # e deja proaspat (altfel, dupa activare, planul ar aparea abia la urmatoarea comanda sau zilnic)
         self._retry = True
         self._last_attempt = 0.0
+        self._allow_zero = False  # o singura rulare: permite punerea pe 0 a mai multor produse (buton manual)
 
     # --- stare
     @property
@@ -86,6 +90,10 @@ class EmagSink(StockSink):
             "stock_buffer": s.emag_stock_buffer,
             **state,
         }
+
+    def allow_zero_once(self) -> None:
+        """Urmatoarea sincronizare ocoleste protectia la zero (confirmata de utilizator)."""
+        self._allow_zero = True
 
     def reset_cache(self) -> None:
         """Uita ultimele valori trimise: urmatoarea rulare reconciliaza toate SKU-urile cu stocul din eMAG."""
@@ -163,7 +171,26 @@ class EmagSink(StockSink):
             else:
                 in_sync.append((sku, offer["id"], want))
 
+        # Protectie la zero: daca mai mult de `emag_zero_guard` produse ar trece deodata pe 0 din stoc pozitiv,
+        # cel mai probabil e o problema (Fulfilo gol/eroare), nu vanzari reale: nu trimitem zerourile, le raportam.
+        zero = [c for c in changes if c["to"] == 0 and (c["from"] is None or c["from"] > 0)]
+        blocked: list[dict] = []
+        if len(zero) > s.emag_zero_guard and not self._allow_zero:
+            blocked = zero
+            changes = [c for c in changes if c not in zero]
+            log.warning("Protectie la zero: %d produse ar fi trecut pe 0; nu se trimit", len(blocked))
+        self._allow_zero = False
+
         state = {
+            "blocked_zero": blocked,
+            # stare per SKU: synced (egal cu eMAG) / pending (de trimis) / blocked (protectie la zero) / ended / unmatched
+            "sku_status": {
+                **{k: "unmatched" for k in unmatched},
+                **{k: "ended" for k in ended},
+                **{sku: "synced" for sku, _, _ in in_sync},
+                **{c["sku"]: "pending" for c in changes},
+                **{c["sku"]: "blocked" for c in blocked},
+            },
             "at": self.clock(),
             "dry_run": bool(s.emag_dry_run),
             "offers_in_emag": len(offers),
@@ -200,6 +227,8 @@ class EmagSink(StockSink):
             for c in done:
                 last[c["sku"]] = {"id": c["id"], "v": c["to"]}
             pushed += len(done)
+            for c in done:
+                state["sku_status"][c["sku"]] = "synced"
             state["failed"].extend(f"{c['sku']}" for c in failed)
             if stop:
                 break

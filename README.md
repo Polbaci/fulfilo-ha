@@ -108,3 +108,8 @@ Setezi `emag_allowed_ip` = IP-ul pe care l-ai permis in eMAG (daca il lasi gol, 
 `ip_check_minutes` (implicit 10) add-on-ul afla IP-ul public; daca e la fel, nu se intampla nimic, iar cand difera
 **nu se face nicio cerere catre eMAG**: apare un banner rosu in add-on si `binary_sensor.fulfilo_emag_problem` devine on
 (plus `sensor.fulfilo_public_ip`). Adauga noul IP: Contul meu > Detalii tehnice > Adauga IP nou.
+
+## Protectie la zero (v0.5.0)
+Daca mai mult de `emag_zero_guard` produse (implicit 2) ar trece deodata pe 0 in eMAG din stoc pozitiv, zerourile NU se
+trimit (probabil Fulfilo a raspuns gol/gresit), restul modificarilor merg normal. Se vede in pagina add-on-ului si in
+`binary_sensor.fulfilo_emag_zero_guard`. Daca zerourile sunt reale, apasa „Sincronizeaza tot cu eMAG" si confirma.
