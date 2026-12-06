@@ -116,6 +116,60 @@ class EmagClient:
                 break
         return offers
 
+    def read_orders(self, created_after: str | None = None, modified_after: str | None = None,
+                    status=None, order_id: int | None = None, max_pages: int = 20) -> list[dict]:
+        """Comenzi (paginat cate 100). Date in format 'YYYY-mm-dd HH:ii:ss'."""
+        body: dict = {}
+        if created_after:
+            body["createdAfter"] = created_after
+        if modified_after:
+            body["modifiedAfter"] = modified_after
+        if status is not None:
+            body["status"] = status
+        if order_id:
+            body["id"] = int(order_id)
+        orders: list[dict] = []
+        for page in range(1, max_pages + 1):
+            res = self._post("/order/read", {**body, "currentPage": page, "itemsPerPage": PAGE_SIZE}).get("results") or []
+            orders.extend(o for o in res if isinstance(o, dict))
+            if len(res) < PAGE_SIZE:
+                break
+        return orders
+
+    def read_awbs(self, max_pages: int = 10) -> list[dict]:
+        """AWB-urile emise prin API (fiecare cu order_id, awb[].awb_number, emag_id)."""
+        out: list[dict] = []
+        for page in range(1, max_pages + 1):
+            res = self._post("/awb/read", {"currentPage": page, "itemsPerPage": PAGE_SIZE}).get("results") or []
+            out.extend(a for a in res if isinstance(a, dict))
+            if len(res) < PAGE_SIZE:
+                break
+        return out
+
+    def read_awb_pdf(self, emag_id: int, awb_format: str = "A6") -> bytes:
+        """PDF-ul AWB. Documentatia are exemple cu si fara /api-3 in cale: incercam mai intai baza configurata."""
+        last: Exception | None = None
+        root = self.base_url.rsplit("/api-3", 1)[0]
+        for base in dict.fromkeys([self.base_url, root]):
+            self._throttle()
+            req = urllib.request.Request(
+                f"{base}/awb/read_pdf?emag_id={int(emag_id)}&awb_format={awb_format}",
+                headers={"Authorization": self._auth, "Accept": "application/pdf", "User-Agent": "fulfilo-ha-addon/0.6"},
+            )
+            try:
+                with self._open(req, timeout=self.timeout) as resp:
+                    data = resp.read()
+                if data[:4] == b"%PDF":
+                    return data
+                last = EmagError("raspunsul nu este un PDF: " + data[:200].decode("utf-8", "replace"))
+            except urllib.error.HTTPError as err:
+                if err.code in (401, 403):
+                    raise EmagAuthError(AUTH_HINT) from err
+                last = EmagError(f"HTTP {err.code} la awb/read_pdf")
+            except (urllib.error.URLError, TimeoutError) as err:
+                last = EmagError(f"Cerere esuata la awb/read_pdf: {err}")
+        raise last or EmagError("awb/read_pdf a esuat")
+
     def probe(self) -> None:
         """Cerere minima (o oferta) ca sa verificam accesul: ridica EmagAuthError daca IP-ul/credentialele sunt refuzate."""
         self._post("/product_offer/read", {"currentPage": 1, "itemsPerPage": 1})

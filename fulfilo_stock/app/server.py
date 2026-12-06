@@ -6,7 +6,7 @@ import logging
 import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from .views import build_view, totals
 
@@ -14,7 +14,7 @@ log = logging.getLogger("server")
 _WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 
 
-def make_handler(service, store, settings, watcher=None):
+def make_handler(service, store, settings, watcher=None, orders=None):
     with open(os.path.join(_WEB_DIR, "index.html"), "rb") as fh:
         index_html = fh.read()
 
@@ -38,6 +38,24 @@ def make_handler(service, store, settings, watcher=None):
         def _path(self) -> str:
             path = re.sub(r"/+", "/", urlparse(self.path).path)
             return path.rstrip("/") or "/"
+
+        def _order_id(self) -> int:
+            try:
+                return int(parse_qs(urlparse(self.path).query).get("id", [""])[0])
+            except ValueError:
+                raise ValueError("id comanda invalid") from None
+
+        def _orders(self, fn) -> None:
+            if orders is None or not (settings.emag_username and settings.emag_password):
+                self._json({"error": "Completeaza emag_username si emag_password in configurarea add-on-ului"}, 400)
+                return
+            try:
+                self._json(fn())
+            except ValueError as err:
+                self._json({"error": str(err)}, 400)
+            except Exception as err:  # noqa: BLE001 - eMAG/Fulfilo: mesajul ajunge la utilizator
+                log.warning("Comenzi eMAG: %s", err)
+                self._json({"error": str(err)}, 502)
 
         def do_GET(self):
             path = self._path()
@@ -71,6 +89,10 @@ def make_handler(service, store, settings, watcher=None):
             elif path == "/api/emag":
                 sink = service.sink("emag")
                 self._json(sink.status() if sink else {"enabled": False, "configured": False})
+            elif path == "/api/orders":
+                self._orders(lambda: orders.list_orders())
+            elif path == "/api/orders/preview":
+                self._orders(lambda: orders.preview(self._order_id()))
             elif path == "/api/access":
                 self._json(watcher.status() if watcher else {})
             else:
@@ -80,6 +102,8 @@ def make_handler(service, store, settings, watcher=None):
             path = self._path()
             if path == "/api/refresh":
                 self._json({"accepted": service.request_refresh()})
+            elif path == "/api/orders/import":
+                self._orders(lambda: orders.import_order(self._order_id()))
             elif path == "/api/emag/sync":
                 sink = service.sink("emag")
                 if not sink or not sink.enabled:
@@ -96,7 +120,7 @@ def make_handler(service, store, settings, watcher=None):
     return Handler
 
 
-def serve(service, store, settings, watcher=None) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer(("0.0.0.0", settings.port), make_handler(service, store, settings, watcher))
+def serve(service, store, settings, watcher=None, orders=None) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer(("0.0.0.0", settings.port), make_handler(service, store, settings, watcher, orders))
     log.info("Server pornit pe portul %d", settings.port)
     return httpd

@@ -72,6 +72,15 @@
     <tbody id="emag-offers"></tbody>
   </table></div>
 </div>
+<h2>Comenzi eMAG → Fulfilo</h2>
+<div class="muted">Genereaza AWB-ul si da „procesare" in eMAG, apoi incarca aici comenzile din ultimele zile si importa-le in Fulfilo (datele clientului, produsele si AWB-ul).</div>
+<div class="bar" style="margin-top:8px"><button id="ord-load">Incarca comenzile din eMAG</button><span class="muted" id="ord-info"></span></div>
+<div class="err" id="ord-err" hidden></div>
+<div class="scroll"><table id="ord-table" hidden>
+  <thead><tr><th>Comanda</th><th>Data</th><th>Status eMAG</th><th>Client</th><th>Produse</th><th>AWB</th><th>Fulfilo</th><th></th></tr></thead>
+  <tbody id="ord-rows"></tbody>
+</table></div>
+<pre id="ord-preview" class="muted" style="white-space:pre-wrap" hidden></pre>
 <script>
 const COLS = [
   ['sku','SKU',false], ['name','Produs',false], ['available','Disponibil',true],
@@ -185,6 +194,48 @@ async function loadAccess() {
     el('div', 'IP public acum: ' + (a.ip || '?') + (a.last_ok_ip ? ' · ultimul IP cu acces: ' + a.last_ok_ip : '')),
     el('div', 'Adauga IP-ul in eMAG: Contul meu → Detalii tehnice → Adauga IP nou. ' + (a.detail || '')));
 }
+
+async function ordApi(path, method) {
+  const r = await fetch(path, {method: method || 'GET'});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function ordErr(msg) { const e = $('ord-err'); e.hidden = !msg; e.textContent = msg || ''; }
+async function ordLoad() {
+  const b = $('ord-load'); b.disabled = true; ordErr(''); $('ord-preview').hidden = true;
+  try {
+    const d = await ordApi('api/orders');
+    $('ord-info').textContent = ' din ' + d.since + ' · ' + d.orders.length + ' comenzi' + (d.shop_id ? '' : ' · ATENTIE: shop_id Fulfilo necunoscut (seteaza fulfilo_shop_id)');
+    const body = $('ord-rows'); body.replaceChildren();
+    d.orders.forEach(o => {
+      const tr = el('tr', undefined, o.problems.length && !o.imported ? 'low' : '');
+      const state = o.imported ? 'importata (' + o.imported.fulfilo_id + ')' : (o.problems.length ? 'nu se poate: ' + o.problems.join('; ') : 'gata de import');
+      tr.append(el('td', o.id), el('td', o.date || ''), el('td', o.status_name + ' · ' + o.payment), el('td', o.customer + (o.city ? ', ' + o.city : '')),
+        el('td', o.products.join(', ')), el('td', o.awb || '-'), el('td', state));
+      const td = el('td');
+      if (!o.imported) {
+        const pv = el('button', 'Previzualizeaza'); pv.onclick = () => ordPreview(o.id);
+        td.appendChild(pv);
+        if (!o.problems.length) { const im = el('button', 'Importa'); im.style.marginLeft = '6px'; im.onclick = () => ordImport(o.id); td.appendChild(im); }
+      }
+      tr.appendChild(td); body.appendChild(tr);
+    });
+    $('ord-table').hidden = false;
+  } catch (e) { ordErr('Eroare: ' + e.message); } finally { b.disabled = false; }
+}
+async function ordPreview(id) {
+  ordErr('');
+  try { const d = await ordApi('api/orders/preview?id=' + id); const p = $('ord-preview'); p.hidden = false; p.textContent = JSON.stringify(d, null, 2); }
+  catch (e) { ordErr('Eroare: ' + e.message); }
+}
+async function ordImport(id) {
+  if (!confirm('Creez comanda ' + id + ' in Fulfilo, cu AWB-ul din eMAG? Se trimite o singura data.')) return;
+  ordErr('');
+  try { const d = await ordApi('api/orders/import?id=' + id, 'POST'); alert('Importata in Fulfilo: ' + d.fulfilo_id); ordLoad(); }
+  catch (e) { ordErr('Eroare: ' + e.message); }
+}
+$('ord-load').onclick = ordLoad;
 load(); loadEmag(); loadAccess(); setInterval(loadAccess, 30000); setInterval(load, 30000); setInterval(loadEmag, 30000);
 </script>
 </body>
